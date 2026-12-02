@@ -261,9 +261,12 @@
 </li>
 <li class="toctree-l2 has-children"><a class="reference internal" href="../../2-user_guide/3-backends/0-index.html">仿真后端</a><input aria-label="Toggle navigation of 仿真后端" class="toctree-checkbox" id="toctree-checkbox-27" name="toctree-checkbox-27" role="switch" type="checkbox"/><label for="toctree-checkbox-27"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/1-mujoco.html">MuJoCo 后端</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/5-genesis.html">Genesis 后端</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/7-newton.html">Newton 后端</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/2-motrix.html">Motrix 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/3-isaacgym.html">IsaacGym 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/4-isaacsim.html">IsaacSim 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/5-genesis.html">Genesis 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/6-drake.html">Drake 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/7-newton.html">Newton 后端</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/8-superdex.html">SuperDex 后端</a></li>
 </ul>
 </li>
@@ -448,9 +451,9 @@
 </script>
 <section class="tex2jax_ignore mathjax_ignore" id="legged-gym">
 <h1>从 Legged Gym 迁移<a class="headerlink" href="#legged-gym" title="Link to this heading">¶</a></h1>
-<p>Legged Gym 曾是那套 GPU 常驻的 PPO 模板，教会了整个领域如何训练四足机器人。它的
-核心思想 —— joystick 命令空间、地形课程（terrain curricula）、RSL-RL PPO ——
-在 UniLab 中得以延续。因此迁移在很大程度上是机械性的。</p>
+<p>Legged Gym 的 joystick command、地形课程和 RSL-RL PPO 概念可以很好地映射到 UniLab，但
+环境实现不是即插即用的子类。应把任务迁入 Manager-Based owner/term 结构，并对照固定的
+源 revision 验证。</p>
 <section id="id1">
 <h2>直接对应关系<a class="headerlink" href="#id1" title="Link to this heading">¶</a></h2>
 <div class="table-wrapper colwidths-auto docutils container">
@@ -468,51 +471,61 @@
 <td><p>owner 的 <code class="docutils literal notranslate"><span class="pre">env.observations</span></code> term + <code class="docutils literal notranslate"><span class="pre">unilab.managers.observation_manager</span></code></p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">_reward_*</span></code> 方法</p></td>
-<td><p>owner 的 <code class="docutils literal notranslate"><span class="pre">reward</span></code> term + <code class="docutils literal notranslate"><span class="pre">unilab.managers.reward_manager</span></code></p></td>
+<td><p>owner 顶层 <code class="docutils literal notranslate"><span class="pre">reward</span></code> term + <code class="docutils literal notranslate"><span class="pre">unilab.managers.reward_manager</span></code></p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">command_ranges</span></code></p></td>
 <td><p>任务 owner YAML 的 <code class="docutils literal notranslate"><span class="pre">env.commands</span></code> 块</p></td>
 </tr>
 <tr class="row-even"><td><p>地形课程</p></td>
-<td><p><a class="reference internal" href="../../2-user_guide/6-terrain/1-procedural.html"><span class="doc">程序化地形</span></a></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">env.scene.terrain</span></code> 加 <code class="docutils literal notranslate"><span class="pre">env.curriculum</span></code> term；参见 <a class="reference internal" href="../../2-user_guide/6-terrain/1-procedural.html"><span class="doc">程序化地形</span></a></p></td>
 </tr>
 <tr class="row-odd"><td><p>RSL-RL PPO</p></td>
-<td><p>上游 <code class="docutils literal notranslate"><span class="pre">rsl_rl.algorithms:PPO</span></code>，经由 <code class="docutils literal notranslate"><span class="pre">unilab.rl</span></code></p></td>
+<td><p>上游 <code class="docutils literal notranslate"><span class="pre">rsl_rl.algorithms:PPO</span></code>，经由 <code class="docutils literal notranslate"><span class="pre">unilab.rl.adapters.rsl_rl</span></code></p></td>
 </tr>
 </tbody>
 </table>
 </div>
 </section>
 <section id="id2">
-<h2>有哪些新东西<a class="headerlink" href="#id2" title="Link to this heading">¶</a></h2>
+<h2>架构差异<a class="headerlink" href="#id2" title="Link to this heading">¶</a></h2>
 <ul class="simple">
-<li><p><strong>两个后端。</strong> Legged Gym 仅支持 Isaac Gym；UniLab 给你 MuJoCo + Motrix。
-在移植之前先选一个（或两个都选）；参见
+<li><p><strong>后端选择按 owner 决定。</strong> UniLab 支持多个进程内和外部 worker 后端，不只有 MuJoCo
+和 Motrix。使用 <code class="docutils literal notranslate"><span class="pre">--sim</span></code> 选择，并核对对应 owner 与 capability；参见
 <a class="reference internal" href="../2-sim_to_sim/1-backend_swap.html"><span class="doc">切换后端</span></a>。</p></li>
-<li><p><strong>异步采集。</strong> Legged Gym 在 GPU 上同步采集；UniLab 的
-APPO（<code class="docutils literal notranslate"><span class="pre">unilab.rl.algos.appo</span></code>）把 collector 与 learner 解耦。如果你在意
-wall-clock 时间，在建立起 reward 一致性之后，就移植到 APPO。</p></li>
-<li><p><strong>硬件部署。</strong> Legged Gym → 真实世界部署，是各实验室各自手工搭建的流程。UniLab
-把 <a class="reference internal" href="../1-sim_to_real/1-overview.html"><span class="doc">仿真到真机总览</span></a> 流水线作为一等公民产物提供给你。</p></li>
+<li><p><strong>公共生命周期基于 Torch。</strong> observation、action、reward、reset 和 termination 值必须
+迁移到 Manager 的张量契约，不能保留 Legged Gym 类内的私有 buffer 和隐式 device 假设。</p></li>
+<li><p><strong>APPO 是独立算法。</strong> <code class="docutils literal notranslate"><span class="pre">unilab.rl.algos.appo</span></code> 将 collector 与 learner 解耦，并使用
+V-trace off-policy 修正。它不是把现有 PPO 运行异步化且保持更新语义完全相同的包装器。</p></li>
+<li><p><strong>部署使用显式契约。</strong> 完成策略 I/O 和 sim-to-sim 验证后，使用
+<a class="reference internal" href="../1-sim_to_real/1-overview.html"><span class="doc">仿真到真机总览</span></a> 流水线，不要直接搬移各实验室定制的部署胶水。</p></li>
 </ul>
 </section>
 <section id="id3">
 <h2>迁移清单<a class="headerlink" href="#id3" title="Link to this heading">¶</a></h2>
-<ol class="arabic simple">
-<li><p>把你的 URDF / MJCF asset 复制到 <code class="docutils literal notranslate"><span class="pre">src/unilab/assets/robots/&lt;robot&gt;/</span></code> 下。</p></li>
-<li><p>在 <code class="docutils literal notranslate"><span class="pre">src/unilab/tasks/locomotion/&lt;robot&gt;/</span></code> 下创建一个任务模块。</p></li>
-<li><p>镜像你的 reward 项；保持名称相同，以便 reward 一致性可被 diff。</p></li>
-<li><p>翻译命令采样 —— 在 owner YAML 的 <code class="docutils literal notranslate"><span class="pre">env.commands</span></code> 下配置
-<code class="docutils literal notranslate"><span class="pre">UniformVelocityCommandCfg</span></code>，参考 <code class="docutils literal notranslate"><span class="pre">go2_joystick_flat</span></code> owner。</p></li>
-<li><p>翻译地形 —— Legged Gym 的高度场生成器在 UniLab 中有一个对应物，位于
-<code class="docutils literal notranslate"><span class="pre">unilab.terrains.heightfield_terrains</span></code>。</p></li>
+<ol class="arabic">
+<li><p>固定源 Legged Gym revision，盘点 asset、term 顺序、observation/action 维度、command、
+reset、timing 和 DR。</p></li>
+<li><p>通过 asset hub 注册机器人资产，并在 <code class="docutils literal notranslate"><span class="pre">src/unilab/tasks/locomotion/&lt;robot&gt;/</span></code> 下创建任务
+模块。</p></li>
+<li><p>在 <code class="docutils literal notranslate"><span class="pre">src/unilab/conf/ppo/task/&lt;task&gt;/base.yaml</span></code> 中声明共享契约，再在同目录添加后端
+leaf。不要让一个后端 leaf 继承另一个。</p></li>
+<li><p>使用相同名称移植 reward term，并显式返回 float32 Torch 输出。在 <code class="docutils literal notranslate"><span class="pre">env.commands</span></code> 下配置
+<code class="docutils literal notranslate"><span class="pre">UniformVelocityCommandCfg</span></code>；<code class="docutils literal notranslate"><span class="pre">go2_joystick_flat</span></code> base owner 是当前示例。</p></li>
+<li><p>把地形迁移到 <code class="docutils literal notranslate"><span class="pre">env.scene.terrain</span></code>，把课程迁移到 <code class="docutils literal notranslate"><span class="pre">env.curriculum</span></code> 下的 term。高度场工厂
+位于 <code class="docutils literal notranslate"><span class="pre">unilab.terrains.heightfield_terrains</span></code>。</p></li>
+<li><p>注册通用 Manager-Based 工厂，并运行标准命令：</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>run<span class="w"> </span>train<span class="w"> </span>--algo<span class="w"> </span>ppo<span class="w"> </span>--task<span class="w"> </span>&lt;task&gt;<span class="w"> </span>--sim<span class="w"> </span>&lt;backend&gt;
+</pre></div>
+</div>
+</li>
 </ol>
 </section>
 <section id="id4">
 <h2>验证闸门<a class="headerlink" href="#id4" title="Link to this heading">¶</a></h2>
-<p>在删除你的 Legged Gym 检出之前，先在 UniLab 中于平地上训练一个等价于 Go2 的任务，
-并把 reward 项轨迹与源实现对比。如果在策略学习之前轨迹就已经分叉，那么存在 reward、
-命令、复位或 DR 的不匹配；参见 <a class="reference internal" href="../2-sim_to_sim/4-reward_parity.html"><span class="doc">跨后端的 Reward 一致性</span></a>。</p>
+<p>比较学习曲线之前，先在两种实现中回放固定 reset 和确定性动作序列。比较 observation、
+总 reward、reward 分量、termination/truncation mask 和最终观测。早期分叉表示 reward、
+command、reset、timing 或 DR 不匹配；参见 <a class="reference internal" href="../2-sim_to_sim/4-reward_parity.html"><span class="doc">跨后端的 Reward 一致性</span></a>。</p>
+<p>完成固定 transition 检查后，再在平地上训练 Go2 等价任务，并与源基线比较 reward 曲线。</p>
 </section>
 <section id="id5">
 <h2>另请参阅<a class="headerlink" href="#id5" title="Link to this heading">¶</a></h2>
@@ -584,7 +597,7 @@ wall-clock 时间，在建立起 reward 一致性之后，就移植到 APPO。</
             <ul>
 <li><a class="reference internal" href="#">从 Legged Gym 迁移</a><ul>
 <li><a class="reference internal" href="#id1">直接对应关系</a></li>
-<li><a class="reference internal" href="#id2">有哪些新东西</a></li>
+<li><a class="reference internal" href="#id2">架构差异</a></li>
 <li><a class="reference internal" href="#id3">迁移清单</a></li>
 <li><a class="reference internal" href="#id4">验证闸门</a></li>
 <li><a class="reference internal" href="#id5">另请参阅</a></li>

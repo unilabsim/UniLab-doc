@@ -261,9 +261,12 @@
 </li>
 <li class="toctree-l2 has-children"><a class="reference internal" href="../../2-user_guide/3-backends/0-index.html">仿真后端</a><input aria-label="Toggle navigation of 仿真后端" class="toctree-checkbox" id="toctree-checkbox-27" name="toctree-checkbox-27" role="switch" type="checkbox"/><label for="toctree-checkbox-27"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/1-mujoco.html">MuJoCo 后端</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/5-genesis.html">Genesis 后端</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/7-newton.html">Newton 后端</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/2-motrix.html">Motrix 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/3-isaacgym.html">IsaacGym 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/4-isaacsim.html">IsaacSim 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/5-genesis.html">Genesis 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/6-drake.html">Drake 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/7-newton.html">Newton 后端</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/8-superdex.html">SuperDex 后端</a></li>
 </ul>
 </li>
@@ -448,13 +451,14 @@
 </script>
 <section class="tex2jax_ignore mathjax_ignore" id="isaac-lab">
 <h1>从 Isaac Lab 迁移<a class="headerlink" href="#isaac-lab" title="Link to this heading">¶</a></h1>
-<p>把 Isaac Lab Manager-Based task 迁入 UniLab 时，应保留 manager 与 term 结构，只在各自
-owner 边界适配配置、数值执行和场景访问；不要把 task 重写成单体 environment 子类。</p>
-<p>这是基于源码的兼容迁移，不代表任意 Isaac Lab task 都能不修改直接运行。目标路径是：</p>
+<p>迁移 Isaac Lab Manager-Based 任务时，应保留 manager 与 term 结构，只在各自的 owner
+边界适配配置、张量访问和场景 capability；不要把任务重写成单体 environment 子类，也不要
+把 term 转换为 NumPy。</p>
+<p>这是源码级迁移。当前目标路径是：</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>Hydra owner YAML
   -&gt; plain ManagerBasedRlEnvCfg
   -&gt; Registry + make_manager_based_rl_env
-  -&gt; NumPy/SimBackend runtime 上的 ManagerBasedRlEnv
+  -&gt; Torch/SimBackend runtime 上的 ManagerBasedRlEnv
   -&gt; 交给现有 training 和 IPC 路径的 TorchEnvState
 </pre></div>
 </div>
@@ -485,14 +489,14 @@ curriculum term 的顺序。</p></td>
 <code class="docutils literal notranslate"><span class="pre">reset(env_ids)</span></code> 语义。</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ManagerBasedRLEnv</span></code> / <code class="docutils literal notranslate"><span class="pre">ManagerBasedRLEnvCfg</span></code></p></td>
-<td><p>Compatible 拼写 alias</p></td>
-<td><p>UniLab canonical 名称是 <code class="docutils literal notranslate"><span class="pre">ManagerBasedRlEnv</span></code> 与 <code class="docutils literal notranslate"><span class="pre">ManagerBasedRlEnvCfg</span></code>；alias
-指向同一份实现。</p></td>
+<td><p>可用 alias</p></td>
+<td><p>UniLab canonical 名称是 <code class="docutils literal notranslate"><span class="pre">ManagerBasedRlEnv</span></code> 与 <code class="docutils literal notranslate"><span class="pre">ManagerBasedRlEnvCfg</span></code>；
+alias 指向同一份实现。</p></td>
 </tr>
-<tr class="row-odd"><td><p>Tensor 数值与运算</p></td>
+<tr class="row-odd"><td><p>张量数值与运算</p></td>
 <td><p>Adapted</p></td>
-<td><p>把 <code class="docutils literal notranslate"><span class="pre">torch.Tensor</span></code> 换成 <code class="docutils literal notranslate"><span class="pre">np.ndarray</span></code> 并使用向量化 NumPy；manager-facing
-API 没有 device 接口。</p></td>
+<td><p>保留 <code class="docutils literal notranslate"><span class="pre">torch.Tensor</span></code> 和 Torch 运算，把读写适配到 UniLab 的 packed entity
+view、manager 契约、dtype 和 <code class="docutils literal notranslate"><span class="pre">env.device</span></code>。</p></td>
 </tr>
 <tr class="row-even"><td><p>嵌套 <code class="docutils literal notranslate"><span class="pre">&#64;configclass</span></code> task 配置</p></td>
 <td><p>Adapted</p></td>
@@ -502,17 +506,24 @@ dataclass，用 dotted <code class="docutils literal notranslate"><span class="p
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">InteractiveSceneCfg</span></code>、USD 与 PhysX view</p></td>
 <td><p>Adapted 或 Unsupported</p></td>
 <td><p>声明 task-owned <code class="docutils literal notranslate"><span class="pre">SceneCfg</span></code> 与 <code class="docutils literal notranslate"><span class="pre">EntityCfg</span></code>；状态和控制只通过
-<code class="docutils literal notranslate"><span class="pre">SceneEntityCfg</span></code> 与公共 entity facade 访问。不支持的能力在冷路径绑定时报错。</p></td>
+<code class="docutils literal notranslate"><span class="pre">SceneEntityCfg</span></code> 及公共 entity/backend contract 访问。</p></td>
 </tr>
-<tr class="row-even"><td><p>Omniverse、Isaac renderer 与 Torch/PhysX mutation</p></td>
-<td><p>Unsupported</p></td>
-<td><p>UniLab 不安装这些 runtime，也不提供静默模拟或回退。</p></td>
+<tr class="row-even"><td><p>Omniverse、Isaac renderer 与直接 PhysX mutation</p></td>
+<td><p>不是可移植的 Manager-term API</p></td>
+<td><p>不要在 term 中模拟这些调用；只能通过已声明的后端 capability 使用，不支持
+的请求在冷路径绑定时失败。</p></td>
 </tr>
 </tbody>
 </table>
 </div>
-<p>规范边界见 <a class="reference internal" href="../../../adr/ADR-0006-community-manager-api-on-numpy-runtime.html"><span class="doc">ADR-0006</span></a>。
-只有已经被 registry、配置和测试覆盖的表面才能声明为 Compatible。</p>
+<p>当前张量运行时边界见
+<a class="reference internal" href="../../../adr/ADR-0012-sole-tensor-manager-and-scoped-backends.html"><span class="doc">ADR-0012</span></a>。
+ADR-0006 的 NumPy 设计已被取代，只能作为历史背景，不是迁移目标。</p>
+<p>UniLab 还提供使用外部 worker 的显式 <code class="docutils literal notranslate"><span class="pre">isaacsim</span></code> 和 <code class="docutils literal notranslate"><span class="pre">isaacgym</span></code> 后端选择（分别为
+Python 3.11 和 Python 3.8）。该集成与 Isaac Lab 任务源码迁移是两件事：仍需要对应的
+owner YAML 和已注册任务支持，也不会让 USD/PhysX 专用 term 变得可移植。外部运行时的安装
+入口由 CLI 指向 <code class="docutils literal notranslate"><span class="pre">scripts/tools/setup_isaacsim_env.sh</span></code> 和
+<code class="docutils literal notranslate"><span class="pre">scripts/tools/setup_isaacgym_env.sh</span></code>。</p>
 </section>
 <section id="id2">
 <h2>迁移步骤<a class="headerlink" href="#id2" title="Link to this heading">¶</a></h2>
@@ -522,27 +533,28 @@ dataclass，用 dotted <code class="docutils literal notranslate"><span class="p
 维度、action 维度、reset 行为和 episode timing。写代码前逐项分类：</p>
 <ul class="simple">
 <li><p>复用已有 <code class="docutils literal notranslate"><span class="pre">unilab.managers</span></code> config 或 <code class="docutils literal notranslate"><span class="pre">unilab.envs.mdp</span></code> term；</p></li>
-<li><p>把 task-specific term 从 Torch 适配为 NumPy；</p></li>
+<li><p>把 task-specific Torch term 适配到公共 entity/manager view；</p></li>
 <li><p>如果 term 依赖公共 entity 或 <code class="docutils literal notranslate"><span class="pre">SimBackend</span></code> contract 尚未提供的能力，立即停止。</p></li>
 </ul>
-<p>不能用 <code class="docutils literal notranslate"><span class="pre">getattr</span></code>/<code class="docutils literal notranslate"><span class="pre">hasattr</span></code> 探测 backend 对象、返回零，或把 task 路由回 legacy env。</p>
+<p>不能用 <code class="docutils literal notranslate"><span class="pre">getattr</span></code>/<code class="docutils literal notranslate"><span class="pre">hasattr</span></code> 探测 backend 对象、返回零，或把任务路由回 legacy env。</p>
 </section>
 <section id="scene-asset">
 <h3>2. 在冷路径迁移 scene 与 asset<a class="headerlink" href="#scene-asset" title="Link to this heading">¶</a></h3>
-<p>用 task-owned <code class="docutils literal notranslate"><span class="pre">SceneCfg</span></code> 代替 Isaac Lab 的 USD/<code class="docutils literal notranslate"><span class="pre">InteractiveSceneCfg</span></code> 声明，显式声明 term
+<p>用 task-owned <code class="docutils literal notranslate"><span class="pre">SceneCfg</span></code> 代替源任务的 USD/<code class="docutils literal notranslate"><span class="pre">InteractiveSceneCfg</span></code> 声明，显式声明 term
 需要的每个 entity 与 selector。<code class="docutils literal notranslate"><span class="pre">SceneEntityCfg</span></code> 在 materialization 时只解析一次名称和
-正则表达式；reset/step 复用缓存 ID 与 NumPy view。</p>
+正则表达式；reset/step 复用缓存 ID 与 Torch view。</p>
 <p>Cartpole fixture 使用最小 task-owned MJCF。更复杂的 asset 必须遵守
 <a class="reference internal" href="../../4-developer_guide/1-architecture/4-scene_composition.html"><span class="doc">场景组合</span></a>，并只使用所选
-backend 的正式能力。</p>
+backend 的正式能力。选择外部 IsaacSim 后端不能替代这份声明。</p>
 </section>
 <section id="term-manager">
 <h3>3. 迁移 term 代码，不改 manager 结构<a class="headerlink" href="#term-manager" title="Link to this heading">¶</a></h3>
-<p>保留每个 function/class term 及其参数，机械地把 Torch 类型与运算改为 NumPy，保持 batch
-shape，并在来源 term 返回每环境数值时继续返回每环境数值。Stateful term 在构造时解析
-selector、分配 buffer，热路径只更新 NumPy buffer。</p>
-<p>Python 只拥有 term 实现和可复用 config dataclass，不能再保存一份 task-specific term
-启停清单或默认 weight。</p>
+<p>保留每个 function/class term 及其参数，保持 Torch batch shape，并在来源 term 返回每环境
+数值时继续返回每环境数值。核对 manager 要求的 dtype 和 device；例如，reward 是
+<code class="docutils literal notranslate"><span class="pre">env.device</span></code> 上形状为 <code class="docutils literal notranslate"><span class="pre">(num_envs,)</span></code> 的 float32 张量。</p>
+<p>Stateful term 在构造时解析 selector、分配 Torch buffer，热路径复用这些 buffer。Python
+只拥有 term 实现和可复用 config dataclass，不能再保存一份 task-specific term 启停清单或
+默认 weight。</p>
 </section>
 <section id="hydra-task-owner">
 <h3>4. 让 Hydra 成为唯一 task 配置 owner<a class="headerlink" href="#hydra-task-owner" title="Link to this heading">¶</a></h3>
@@ -600,58 +612,52 @@ config 只用于 focused 底层测试。</p>
 <span class="w">      </span><span class="nt">delay_max_lag</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2</span>
 </pre></div>
 </div>
-<p>Manager 按环境、按物理子步独立采样延迟，局部 reset 只清除所选环境的历史。
-初始化或 reset 后的首个目标会回填历史。这些字段覆盖指令延迟，不覆盖 DC
-电机的转矩—转速饱和曲线。</p>
+<p>局部 reset 只清除所选环境的延迟历史，初始化或 reset 后的首个目标会回填历史。这些字段
+覆盖指令延迟，不覆盖 DC 电机的转矩—转速饱和曲线。</p>
 </section>
 </section>
 <section id="runtime">
 <h3>5. 只注册一条通用 runtime 路径<a class="headerlink" href="#runtime" title="Link to this heading">¶</a></h3>
 <p>Task module 为仓库已经实际支持的每个 backend 注册 <code class="docutils literal notranslate"><span class="pre">ManagerBasedRlEnvCfg</span></code> 与
-<code class="docutils literal notranslate"><span class="pre">make_manager_based_rl_env</span></code>。Backend owner YAML 只承载 backend 身份与 tuning。用户通过
+<code class="docutils literal notranslate"><span class="pre">make_manager_based_rl_env</span></code>。Backend owner YAML 承载 backend 身份与 tuning。用户通过
 标准 CLI 选择 compose owner，例如：</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>run<span class="w"> </span>train<span class="w"> </span>--algo<span class="w"> </span>ppo<span class="w"> </span>--task<span class="w"> </span>&lt;task&gt;<span class="w"> </span>--sim<span class="w"> </span>mujoco
 </pre></div>
 </div>
 <p>不要增加 task-specific 训练脚本分支、env factory、runner 或 IPC 路径。</p>
-<p>generic factory 规则只有一个 maintainer 批准的已注册例外：
+<p>当前 generic factory 规则有一个 maintainer 批准的已注册例外：
 <code class="docutils literal notranslate"><span class="pre">make_g1_walk_env</span></code>（<code class="docutils literal notranslate"><span class="pre">src/unilab/tasks/locomotion/g1/manager_terms.py</span></code>）构造
-<code class="docutils literal notranslate"><span class="pre">G1WalkManagerBasedEnv</span></code> 子类，承载 G1 walk 的 manager-based 生产 runtime。其余所有
-Compatible task 都直接注册
+<code class="docutils literal notranslate"><span class="pre">G1WalkManagerBasedEnv</span></code> 子类，承载 G1 walk runtime。其余 Compatible 生产任务直接注册
 <code class="docutils literal notranslate"><span class="pre">make_manager_based_rl_env</span></code>。</p>
 </section>
 <section id="id4">
 <h3>6. 在适配风险附近验证<a class="headerlink" href="#id4" title="Link to this heading">¶</a></h3>
 <p>测试 Hydra compose 与 typed materialization、term 顺序与数学、selector 失败、
-observation/action shape、局部 reset，以及至少一个真实已注册 backend 的 transition。行为
-应与固定来源 task 对比；完成语义迁移后再做性能 benchmark。</p>
+observation/action shape、局部 reset，以及至少一个真实已注册 backend 的 transition。
+行为应与固定来源 task 对比；完成语义迁移后再做性能 benchmark。</p>
 </section>
 </section>
 <section id="id5">
 <h2>任务迁移最终状态<a class="headerlink" href="#id5" title="Link to this heading">¶</a></h2>
-<p>任务迁移状态由 registry 与迁移矩阵维护。fail-closed 的 source of truth 是
-<code class="docutils literal notranslate"><span class="pre">src/unilab/tasks/migration_matrix.py</span></code>：<code class="docutils literal notranslate"><span class="pre">migration_record()</span></code> 对没有
-entry 的 production task 名称抛出 <code class="docutils literal notranslate"><span class="pre">KeyError</span></code>，因此新增 production 注册必须显式做出
-迁移决策。</p>
-<ul class="simple">
-<li><p>36 个 task 为 <strong>Compatible</strong>（<code class="docutils literal notranslate"><span class="pre">target=complete</span></code>）：Hydra owner YAML 物化 canonical
-tensor-only Manager-Based runtime。</p></li>
-</ul>
+<p>fail-closed 的迁移事实来源是 <code class="docutils literal notranslate"><span class="pre">src/unilab/tasks/migration_matrix.py</span></code>：
+<code class="docutils literal notranslate"><span class="pre">migration_record()</span></code> 对没有 entry 的 production task 抛出 <code class="docutils literal notranslate"><span class="pre">KeyError</span></code>。当前矩阵包含三个
+生产任务，均标记为 <strong>Compatible</strong> 且 <code class="docutils literal notranslate"><span class="pre">target=complete</span></code>：<code class="docutils literal notranslate"><span class="pre">Go2JoystickFlat</span></code>、<code class="docutils literal notranslate"><span class="pre">G1WalkFlat</span></code>
+和 <code class="docutils literal notranslate"><span class="pre">G1MotionTracking</span></code>。该数量只描述矩阵，不表示有多少 Isaac Lab 任务可以免适配迁移。</p>
 </section>
 <section id="id6">
 <h2>仓库证据<a class="headerlink" href="#id6" title="Link to this heading">¶</a></h2>
 <p><code class="docutils literal notranslate"><span class="pre">tests/fixtures/isaac_lab_cartpole/</span></code> 迁移了 Isaac Lab commit
 <code class="docutils literal notranslate"><span class="pre">b0542fe2d45bf91c4e1d9ef6952b9c709c80b4e8</span></code> 的 Manager-Based Cartpole task。它保留
-全部 12 个来源 term 的名称和顺序，同时把 Torch 适配为 NumPy、嵌套 config object 适配
-为 Hydra YAML，并用 fixture-local MJCF 实现 scene/action/reset 边界。这只是 test-only
-证据，不是 production task 或 Isaac Lab 全量支持声明。</p>
+全部 12 个来源 term 的名称和顺序，同时把嵌套 config object 适配为 Hydra YAML，并用
+fixture-local MJCF/entity 边界实现 scene/action/reset 访问。其当前 term 返回 Torch 张量。
+这是 test-only 证据。</p>
 </section>
 <section id="id7">
 <h2>另请参阅<a class="headerlink" href="#id7" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p><a class="reference internal" href="../../4-developer_guide/1-architecture/6-manager_based_api.html"><span class="doc">Manager-Based API</span></a></p></li>
 <li><p><a class="reference internal" href="../../4-developer_guide/2-contracts/1-env_contract.html"><span class="doc">Env contract</span></a></p></li>
-<li><p><a class="reference internal" href="../../../adr/ADR-0006-community-manager-api-on-numpy-runtime.html"><span class="doc">ADR-0006</span></a></p></li>
+<li><p><a class="reference internal" href="../../../adr/ADR-0012-sole-tensor-manager-and-scoped-backends.html"><span class="doc">ADR-0012</span></a></p></li>
 </ul>
 </section>
 </section>

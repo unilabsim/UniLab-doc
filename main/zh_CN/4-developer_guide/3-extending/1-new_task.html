@@ -261,9 +261,12 @@
 </li>
 <li class="toctree-l2 has-children"><a class="reference internal" href="../../2-user_guide/3-backends/0-index.html">仿真后端</a><input aria-label="Toggle navigation of 仿真后端" class="toctree-checkbox" id="toctree-checkbox-27" name="toctree-checkbox-27" role="switch" type="checkbox"/><label for="toctree-checkbox-27"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/1-mujoco.html">MuJoCo 后端</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/5-genesis.html">Genesis 后端</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/7-newton.html">Newton 后端</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/2-motrix.html">Motrix 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/3-isaacgym.html">IsaacGym 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/4-isaacsim.html">IsaacSim 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/5-genesis.html">Genesis 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/6-drake.html">Drake 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/7-newton.html">Newton 后端</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/8-superdex.html">SuperDex 后端</a></li>
 </ul>
 </li>
@@ -454,27 +457,37 @@
 <section id="id1">
 <h2>实现清单<a class="headerlink" href="#id1" title="Link to this heading">¶</a></h2>
 <ol class="arabic simple">
-<li><p>在 <code class="docutils literal notranslate"><span class="pre">src/unilab/envs/</span></code> 下选取最接近的 owner 包。</p></li>
-<li><p>定义或扩展一个 env config dataclass，并用
-<code class="docutils literal notranslate"><span class="pre">&#64;registry.envcfg(&quot;EnvName&quot;)</span></code> 注册它。</p></li>
-<li><p>用 <code class="docutils literal notranslate"><span class="pre">&#64;registry.env(&quot;EnvName&quot;,</span> <span class="pre">sim_backend=&quot;mujoco&quot;)</span></code> 或
-<code class="docutils literal notranslate"><span class="pre">&#64;registry.env(&quot;EnvName&quot;,</span> <span class="pre">sim_backend=&quot;motrix&quot;)</span></code> 注册每个受支持的
-后端实现。</p></li>
+<li><p>在 <code class="docutils literal notranslate"><span class="pre">src/unilab/tasks/</span></code> 下选取最接近的任务 owner 包。共享 Manager-Based
+runtime 留在 <code class="docutils literal notranslate"><span class="pre">src/unilab/envs/</span></code>；不要新增按任务划分的 env 类或 legacy
+class-config factory。</p></li>
+<li><p>用 <code class="docutils literal notranslate"><span class="pre">registry.register_env_config(&quot;EnvName&quot;,</span> <span class="pre">...)</span></code> 注册
+<code class="docutils literal notranslate"><span class="pre">ManagerBasedRlEnvCfg</span></code>（或其他现有 Manager-Based config owner）。</p></li>
+<li><p>对每个受支持的后端，用 <code class="docutils literal notranslate"><span class="pre">registry.register_env(&quot;EnvName&quot;,</span> <span class="pre">...,</span> <span class="pre">sim_backend=...)</span></code> 注册通用 <code class="docutils literal notranslate"><span class="pre">make_manager_based_rl_env</span></code> factory。选择后端
+不需要不同的任务专用 env 实现。</p></li>
 <li><p>如果任务位于一个新模块中，请把该模块加入包的
 <code class="docutils literal notranslate"><span class="pre">__unilab_registry_modules__</span></code> 元组，以便 <code class="docutils literal notranslate"><span class="pre">ensure_registries()</span></code> 导入它。
 仓库外的第三方任务包还需在 <code class="docutils literal notranslate"><span class="pre">pyproject.toml</span></code> 声明
 <code class="docutils literal notranslate"><span class="pre">[project.entry-points.&quot;unilab.tasks&quot;]</span></code>（见
 <a class="reference internal" href="../1-architecture/5-registry.html"><span class="doc">Registry Bootstrap</span></a>）。</p></li>
-<li><p>保持 <code class="docutils literal notranslate"><span class="pre">obs_groups_spec</span></code> 准确。它必须包含 <code class="docutils literal notranslate"><span class="pre">obs</span></code>，并且可以包含
-<code class="docutils literal notranslate"><span class="pre">critic</span></code>；wrapper 和 learner 都信任这些维度。</p></li>
+<li><p>在 owner YAML 中声明 observation、action、reward、event 及其他任务 term。
+设置 <code class="docutils literal notranslate"><span class="pre">policy_observation_group</span></code>，并按需设置
+<code class="docutils literal notranslate"><span class="pre">critic_observation_group</span></code>；Manager 把它们映射为 <code class="docutils literal notranslate"><span class="pre">obs_groups_spec</span></code> 中必需的
+<code class="docutils literal notranslate"><span class="pre">obs</span></code> 和可选的 <code class="docutils literal notranslate"><span class="pre">critic</span></code>，wrapper 与 learner 信任这些维度。</p></li>
 <li><p>把 reset 与 step 语义保留在 env owner 层：
-<code class="docutils literal notranslate"><span class="pre">reset(env_indices)</span></code> 返回 <code class="docutils literal notranslate"><span class="pre">(obs_dict,</span> <span class="pre">info_dict)</span></code>，而 <code class="docutils literal notranslate"><span class="pre">step(actions)</span></code>
+<code class="docutils literal notranslate"><span class="pre">reset(env_ids)</span></code> 返回 <code class="docutils literal notranslate"><span class="pre">(obs_dict,</span> <span class="pre">info_dict)</span></code>，而 <code class="docutils literal notranslate"><span class="pre">step(actions)</span></code>
 返回 <code class="docutils literal notranslate"><span class="pre">TorchEnvState</span></code>。</p></li>
-<li><p>在相关 config 根目录下添加 owner YAML，例如
-<code class="docutils literal notranslate"><span class="pre">src/unilab/conf/ppo/task/&lt;task&gt;/&lt;backend&gt;.yaml</span></code>，off-policy 算法则为
-<code class="docutils literal notranslate"><span class="pre">src/unilab/conf/&lt;algo&gt;/task/&lt;task&gt;/&lt;backend&gt;.yaml</span></code>。</p></li>
+<li><p>把共享任务行为放进 <code class="docutils literal notranslate"><span class="pre">src/unilab/conf/&lt;algo&gt;/task/&lt;task&gt;/base.yaml</span></code>，把
+后端/算法特定选择放进继承它的 <code class="docutils literal notranslate"><span class="pre">&lt;backend&gt;.yaml</span></code> 叶子。每个可运行叶子选择
+<code class="docutils literal notranslate"><span class="pre">training.task_name</span></code> 与 <code class="docutils literal notranslate"><span class="pre">training.sim_backend</span></code>；面向用户的命令使用
+<code class="docutils literal notranslate"><span class="pre">--task</span> <span class="pre">&lt;task&gt;</span> <span class="pre">--sim</span> <span class="pre">&lt;backend&gt;</span></code>，不要把 <code class="docutils literal notranslate"><span class="pre">training.sim_backend</span></code> 当作独立的后端
+override。</p></li>
+<li><p>域随机化只能通过 Manager-Based event term 与已声明的 <code class="docutils literal notranslate"><span class="pre">SimBackend</span></code>
+capability 协商实现。不支持的 capability 必须 fail closed；不要新增 DR
+manager/provider 协议。</p></li>
 <li><p>把任务或场景的 keyframe 放进通过 <code class="docutils literal notranslate"><span class="pre">SceneCfg.fragment_files</span></code> 引用的
-任务/场景 XML fragment；不要把 task-level keyframe 放进 <code class="docutils literal notranslate"><span class="pre">robot.xml</span></code>。</p></li>
+任务/场景 XML fragment；不要把 task-level keyframe 放进 <code class="docutils literal notranslate"><span class="pre">robot.xml</span></code>。
+Asset 与 XML 检查只能位于初始化、materialization 或缓存冷路径，不得进入
+<code class="docutils literal notranslate"><span class="pre">step()</span></code>、<code class="docutils literal notranslate"><span class="pre">reset()</span></code> 或随机化热路径。</p></li>
 </ol>
 </section>
 <section id="id2">
@@ -483,22 +496,22 @@
 <li><p>Registry 与 config 形状：<code class="docutils literal notranslate"><span class="pre">tests/base/test_registry.py</span></code>、
 <code class="docutils literal notranslate"><span class="pre">tests/config/test_config_system.py</span></code></p></li>
 <li><p>Env observation/reset 行为：<code class="docutils literal notranslate"><span class="pre">tests/base/test_torch_env.py</span></code> 以及
-<code class="docutils literal notranslate"><span class="pre">tests/envs/</span></code> 下最接近的特定任务测试</p></li>
+<code class="docutils literal notranslate"><span class="pre">tests/envs/</span></code>、<code class="docutils literal notranslate"><span class="pre">tests/tasks/</span></code> 下最接近的特定任务测试</p></li>
 <li><p>脚本组合：<code class="docutils literal notranslate"><span class="pre">tests/scripts/test_train_script_configs.py</span></code></p></li>
 </ul>
 </section>
 <section id="id3">
 <h2>仓库内证据<a class="headerlink" href="#id3" title="Link to this heading">¶</a></h2>
 <ul class="simple">
-<li><p>Registry API：<code class="docutils literal notranslate"><span class="pre">src/unilab/base/registry.py</span></code></p></li>
+<li><p>Registry API 与后端 allowlist：<code class="docutils literal notranslate"><span class="pre">src/unilab/base/registry.py</span></code></p></li>
 <li><p>Env 状态契约：<code class="docutils literal notranslate"><span class="pre">src/unilab/base/torch_env.py</span></code></p></li>
 <li><p>场景配置：<code class="docutils literal notranslate"><span class="pre">src/unilab/base/scene.py</span></code></p></li>
 <li><p>任务声明是 owner YAML 加 registry 引导，没有按任务划分的 Python env 类：
 <code class="docutils literal notranslate"><span class="pre">src/unilab/tasks/locomotion/go2/__init__.py</span></code> 用 <code class="docutils literal notranslate"><span class="pre">ManagerBasedRlEnvCfg</span></code> 与
-<code class="docutils literal notranslate"><span class="pre">make_manager_based_rl_env</span></code> 按后端注册 <code class="docutils literal notranslate"><span class="pre">Go2JoystickFlat</span></code>，owner YAML 位于
-<code class="docutils literal notranslate"><span class="pre">src/unilab/conf/ppo/task/go2_joystick_flat/</span></code>。任务自有 term 库示例：
-<code class="docutils literal notranslate"><span class="pre">src/unilab/tasks/motion_tracking/g1/manager_terms.py</span></code>。端到端演练见
-<a class="reference internal" href="../../6-how_to/1-onboard_new_robot.html"><span class="doc">演练：接入新机器人</span></a>。</p></li>
+<code class="docutils literal notranslate"><span class="pre">make_manager_based_rl_env</span></code> 按后端注册 <code class="docutils literal notranslate"><span class="pre">Go2JoystickFlat</span></code>。共享任务 term 位于
+<code class="docutils literal notranslate"><span class="pre">src/unilab/conf/ppo/task/go2_joystick_flat/base.yaml</span></code>，后端叶子与其同目录。
+任务自有 term 库示例：<code class="docutils literal notranslate"><span class="pre">src/unilab/tasks/motion_tracking/g1/manager_terms.py</span></code>。
+端到端演练见 <a class="reference internal" href="../../6-how_to/1-onboard_new_robot.html"><span class="doc">演练：接入新机器人</span></a>。</p></li>
 </ul>
 </section>
 </section>

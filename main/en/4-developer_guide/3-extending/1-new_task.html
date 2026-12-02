@@ -262,9 +262,12 @@
 </li>
 <li class="toctree-l2 has-children"><a class="reference internal" href="../../2-user_guide/3-backends/0-index.html">Simulation Backends</a><input aria-label="Toggle navigation of Simulation Backends" class="toctree-checkbox" id="toctree-checkbox-6" name="toctree-checkbox-6" role="switch" type="checkbox"/><label for="toctree-checkbox-6"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/1-mujoco.html">MuJoCo Backend</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/5-genesis.html">Genesis Backend</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/7-newton.html">Newton Backend</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/2-motrix.html">Motrix Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/3-isaacgym.html">IsaacGym Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/4-isaacsim.html">IsaacSim Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/5-genesis.html">Genesis Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/6-drake.html">Drake Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/7-newton.html">Newton Backend</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/8-superdex.html">SuperDex Backend</a></li>
 </ul>
 </li>
@@ -354,6 +357,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../6-agent_quick_reference.html">Agent Quick Reference</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../7-motion_assets.html">Motion Asset Migration (Hugging Face)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../8-tensor_runtime_production.html">Tensor Runtime Productionization</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../9-sim2sim_contract_status.html">Sim2Sim Contract Status</a></li>
 </ul>
 </li><li class="toctree-l1 has-children"><a class="reference internal" href="../../5-reference/0-index.html">Reference</a><input aria-label="Toggle navigation of Reference" class="toctree-checkbox" id="toctree-checkbox-19" name="toctree-checkbox-19" role="switch" type="checkbox"/><label for="toctree-checkbox-19"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="../../5-reference/1-api/0-index.html">API Reference</a></li>
@@ -454,27 +458,40 @@
 <section id="implementation-checklist">
 <h2>Implementation Checklist<a class="headerlink" href="#implementation-checklist" title="Link to this heading">¶</a></h2>
 <ol class="arabic simple">
-<li><p>Pick the closest owner package under <code class="docutils literal notranslate"><span class="pre">src/unilab/envs/</span></code>.</p></li>
-<li><p>Define or extend an env config dataclass and register it with
-<code class="docutils literal notranslate"><span class="pre">&#64;registry.envcfg(&quot;EnvName&quot;)</span></code>.</p></li>
-<li><p>Register each supported backend implementation with
-<code class="docutils literal notranslate"><span class="pre">&#64;registry.env(&quot;EnvName&quot;,</span> <span class="pre">sim_backend=&quot;mujoco&quot;)</span></code> or
-<code class="docutils literal notranslate"><span class="pre">&#64;registry.env(&quot;EnvName&quot;,</span> <span class="pre">sim_backend=&quot;motrix&quot;)</span></code>.</p></li>
+<li><p>Pick the closest task owner package under <code class="docutils literal notranslate"><span class="pre">src/unilab/tasks/</span></code>. Keep the
+shared Manager-Based runtime under <code class="docutils literal notranslate"><span class="pre">src/unilab/envs/</span></code>; do not add a per-task
+env class or a legacy class-config factory.</p></li>
+<li><p>Register <code class="docutils literal notranslate"><span class="pre">ManagerBasedRlEnvCfg</span></code> (or another existing Manager-Based config
+owner) with <code class="docutils literal notranslate"><span class="pre">registry.register_env_config(&quot;EnvName&quot;,</span> <span class="pre">...)</span></code>.</p></li>
+<li><p>Register the generic <code class="docutils literal notranslate"><span class="pre">make_manager_based_rl_env</span></code> factory for each supported
+backend with <code class="docutils literal notranslate"><span class="pre">registry.register_env(&quot;EnvName&quot;,</span> <span class="pre">...,</span> <span class="pre">sim_backend=...)</span></code>.
+Backend selection does not require separate task-specific env implementations.</p></li>
 <li><p>If the task lives in a new module, add that module to the package
 <code class="docutils literal notranslate"><span class="pre">__unilab_registry_modules__</span></code> tuple so <code class="docutils literal notranslate"><span class="pre">ensure_registries()</span></code> imports it.
 Third-party packages outside this repo additionally declare
 <code class="docutils literal notranslate"><span class="pre">[project.entry-points.&quot;unilab.tasks&quot;]</span></code> in their <code class="docutils literal notranslate"><span class="pre">pyproject.toml</span></code> (see
 <a class="reference internal" href="../1-architecture/5-registry.html"><span class="doc">Registry Bootstrap</span></a>).</p></li>
-<li><p>Keep <code class="docutils literal notranslate"><span class="pre">obs_groups_spec</span></code> accurate. It must include <code class="docutils literal notranslate"><span class="pre">obs</span></code> and may include
-<code class="docutils literal notranslate"><span class="pre">critic</span></code>; wrappers and learners trust these dimensions.</p></li>
+<li><p>Declare observations, actions, rewards, events, and other task terms in the
+owner YAML. Set <code class="docutils literal notranslate"><span class="pre">policy_observation_group</span></code> and, when needed,
+<code class="docutils literal notranslate"><span class="pre">critic_observation_group</span></code>; the Manager maps these to the required <code class="docutils literal notranslate"><span class="pre">obs</span></code> and
+optional <code class="docutils literal notranslate"><span class="pre">critic</span></code> entries in <code class="docutils literal notranslate"><span class="pre">obs_groups_spec</span></code>, whose dimensions wrappers and
+learners trust.</p></li>
 <li><p>Keep reset and step semantics at the env owner layer:
-<code class="docutils literal notranslate"><span class="pre">reset(env_indices)</span></code> returns <code class="docutils literal notranslate"><span class="pre">(obs_dict,</span> <span class="pre">info_dict)</span></code>, and <code class="docutils literal notranslate"><span class="pre">step(actions)</span></code>
+<code class="docutils literal notranslate"><span class="pre">reset(env_ids)</span></code> returns <code class="docutils literal notranslate"><span class="pre">(obs_dict,</span> <span class="pre">info_dict)</span></code>, and <code class="docutils literal notranslate"><span class="pre">step(actions)</span></code>
 returns <code class="docutils literal notranslate"><span class="pre">TorchEnvState</span></code>.</p></li>
-<li><p>Add owner YAMLs under the relevant config root, such as
-<code class="docutils literal notranslate"><span class="pre">src/unilab/conf/ppo/task/&lt;task&gt;/&lt;backend&gt;.yaml</span></code> or, for an off-policy algorithm,
-<code class="docutils literal notranslate"><span class="pre">src/unilab/conf/&lt;algo&gt;/task/&lt;task&gt;/&lt;backend&gt;.yaml</span></code>.</p></li>
+<li><p>Put shared task behavior in <code class="docutils literal notranslate"><span class="pre">src/unilab/conf/&lt;algo&gt;/task/&lt;task&gt;/base.yaml</span></code>
+and backend/algo-specific selections in <code class="docutils literal notranslate"><span class="pre">&lt;backend&gt;.yaml</span></code> leaves that inherit
+it. Each runnable leaf selects <code class="docutils literal notranslate"><span class="pre">training.task_name</span></code> and
+<code class="docutils literal notranslate"><span class="pre">training.sim_backend</span></code>; user-facing commands use
+<code class="docutils literal notranslate"><span class="pre">--task</span> <span class="pre">&lt;task&gt;</span> <span class="pre">--sim</span> <span class="pre">&lt;backend&gt;</span></code> rather than a standalone
+<code class="docutils literal notranslate"><span class="pre">training.sim_backend</span></code> override.</p></li>
+<li><p>Implement domain randomization only as Manager-Based event terms negotiated
+through declared <code class="docutils literal notranslate"><span class="pre">SimBackend</span></code> capabilities. Unsupported capabilities fail
+closed; do not add a DR manager/provider protocol.</p></li>
 <li><p>Put task or scene keyframes in task/scene XML fragments referenced through
-<code class="docutils literal notranslate"><span class="pre">SceneCfg.fragment_files</span></code>; do not put task-level keyframes in <code class="docutils literal notranslate"><span class="pre">robot.xml</span></code>.</p></li>
+<code class="docutils literal notranslate"><span class="pre">SceneCfg.fragment_files</span></code>; do not put task-level keyframes in <code class="docutils literal notranslate"><span class="pre">robot.xml</span></code>.
+Asset and XML inspection belongs to initialization, materialization, or
+caching, never <code class="docutils literal notranslate"><span class="pre">step()</span></code>, <code class="docutils literal notranslate"><span class="pre">reset()</span></code>, or randomization hot paths.</p></li>
 </ol>
 </section>
 <section id="validation-near-risk">
@@ -483,22 +500,23 @@ returns <code class="docutils literal notranslate"><span class="pre">TorchEnvSta
 <li><p>Registry and config shape: <code class="docutils literal notranslate"><span class="pre">tests/base/test_registry.py</span></code>,
 <code class="docutils literal notranslate"><span class="pre">tests/config/test_config_system.py</span></code></p></li>
 <li><p>Env observation/reset behavior: <code class="docutils literal notranslate"><span class="pre">tests/base/test_torch_env.py</span></code> and the nearest
-task-specific tests under <code class="docutils literal notranslate"><span class="pre">tests/envs/</span></code></p></li>
+task-specific tests under <code class="docutils literal notranslate"><span class="pre">tests/envs/</span></code> and <code class="docutils literal notranslate"><span class="pre">tests/tasks/</span></code></p></li>
 <li><p>Script composition: <code class="docutils literal notranslate"><span class="pre">tests/scripts/test_train_script_configs.py</span></code></p></li>
 </ul>
 </section>
 <section id="evidence-in-repo">
 <h2>Evidence In Repo<a class="headerlink" href="#evidence-in-repo" title="Link to this heading">¶</a></h2>
 <ul class="simple">
-<li><p>Registry API: <code class="docutils literal notranslate"><span class="pre">src/unilab/base/registry.py</span></code></p></li>
+<li><p>Registry API and backend allowlist: <code class="docutils literal notranslate"><span class="pre">src/unilab/base/registry.py</span></code></p></li>
 <li><p>Env state contract: <code class="docutils literal notranslate"><span class="pre">src/unilab/base/torch_env.py</span></code></p></li>
 <li><p>Scene config: <code class="docutils literal notranslate"><span class="pre">src/unilab/base/scene.py</span></code></p></li>
 <li><p>Task declaration is owner YAML plus registry bootstrap — no per-task Python
 env class: <code class="docutils literal notranslate"><span class="pre">src/unilab/tasks/locomotion/go2/__init__.py</span></code> registers
-<code class="docutils literal notranslate"><span class="pre">Go2JoystickFlat</span></code> with <code class="docutils literal notranslate"><span class="pre">ManagerBasedRlEnvCfg</span></code> and <code class="docutils literal notranslate"><span class="pre">make_manager_based_rl_env</span></code>
-per backend, and the owner YAMLs live under
-<code class="docutils literal notranslate"><span class="pre">src/unilab/conf/ppo/task/go2_joystick_flat/</span></code>. Task-owned term library
-example: <code class="docutils literal notranslate"><span class="pre">src/unilab/tasks/motion_tracking/g1/manager_terms.py</span></code>. End-to-end
+<code class="docutils literal notranslate"><span class="pre">Go2JoystickFlat</span></code> with <code class="docutils literal notranslate"><span class="pre">ManagerBasedRlEnvCfg</span></code> and
+<code class="docutils literal notranslate"><span class="pre">make_manager_based_rl_env</span></code> per backend. Shared task terms live in
+<code class="docutils literal notranslate"><span class="pre">src/unilab/conf/ppo/task/go2_joystick_flat/base.yaml</span></code>, with backend leaves
+beside it. Task-owned term library example:
+<code class="docutils literal notranslate"><span class="pre">src/unilab/tasks/motion_tracking/g1/manager_terms.py</span></code>. End-to-end
 walkthrough: <a class="reference internal" href="../../6-how_to/1-onboard_new_robot.html"><span class="doc">Walkthrough: Onboard a New Robot</span></a>.</p></li>
 </ul>
 </section>

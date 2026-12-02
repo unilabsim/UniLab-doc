@@ -261,9 +261,12 @@
 </li>
 <li class="toctree-l2 has-children"><a class="reference internal" href="../../2-user_guide/3-backends/0-index.html">仿真后端</a><input aria-label="Toggle navigation of 仿真后端" class="toctree-checkbox" id="toctree-checkbox-27" name="toctree-checkbox-27" role="switch" type="checkbox"/><label for="toctree-checkbox-27"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/1-mujoco.html">MuJoCo 后端</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/5-genesis.html">Genesis 后端</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/7-newton.html">Newton 后端</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/2-motrix.html">Motrix 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/3-isaacgym.html">IsaacGym 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/4-isaacsim.html">IsaacSim 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/5-genesis.html">Genesis 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/6-drake.html">Drake 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/7-newton.html">Newton 后端</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/8-superdex.html">SuperDex 后端</a></li>
 </ul>
 </li>
@@ -448,10 +451,11 @@
 </script>
 <section class="tex2jax_ignore mathjax_ignore" id="id1">
 <h1>硬件安全层<a class="headerlink" href="#id1" title="Link to this heading">¶</a></h1>
-<p>策略在训练契约下产生动作。一个部署侧的安全层必须位于<strong>策略输出与电机驱动器之间</strong>，
-并在契约违例成为执行器指令之前将其拒绝。</p>
+<p>策略在训练契约下产生动作。部署侧安全层应位于<strong>策略输出与电机驱动器之间</strong>，在契约
+违例成为执行器指令之前将其拒绝。以下是设计检查清单，不是 UniLab 已实现或已在硬件上
+验证的安全保证。</p>
 <section id="id2">
-<h2>必备组件<a class="headerlink" href="#id2" title="Link to this heading">¶</a></h2>
+<h2>建议的部署侧组件<a class="headerlink" href="#id2" title="Link to this heading">¶</a></h2>
 <div class="table-wrapper colwidths-given docutils container">
 <table class="docutils align-default">
 <colgroup>
@@ -465,26 +469,25 @@
 </thead>
 <tbody>
 <tr class="row-even"><td><p>模式检查</p></td>
-<td><p>动作具有正确的 dtype、形状、有限值。拒绝 NaN / Inf。</p></td>
+<td><p>检查动作的 dtype、形状和有限值，拒绝 NaN / Inf。</p></td>
 </tr>
 <tr class="row-odd"><td><p>范围钳制</p></td>
-<td><p>将每个关节目标钳制到部署配置的关节限位。</p></td>
+<td><p>将每个关节目标钳制到经过验证的部署侧关节限位。</p></td>
 </tr>
 <tr class="row-even"><td><p>Δ 钳制</p></td>
 <td><p>使用部署控制器拥有的阈值，拒绝或钳制逐步的动作增量。</p></td>
 </tr>
 <tr class="row-odd"><td><p>速率限制</p></td>
-<td><p>在钳制之后施加变化率限制。</p></td>
+<td><p>在钳制后施加经过验证的变化率限制。</p></td>
 </tr>
 <tr class="row-even"><td><p>看门狗</p></td>
-<td><p>若在控制器拥有的超时内没有新的动作到达，则保持最后一个已知的安全目标，或进入
-控制器的安全状态。</p></td>
+<td><p>动作过期时进入控制器定义且已验证对机器人安全的状态；不要假定保持最后目标必然安全。</p></td>
 </tr>
 <tr class="row-odd"><td><p>姿态监控</p></td>
-<td><p>横滚 / 俯仰超出工作包络 → 触发故障。</p></td>
+<td><p>横滚 / 俯仰超出经过验证的运行包络时触发故障。</p></td>
 </tr>
 <tr class="row-even"><td><p>操作员停止</p></td>
-<td><p>大红按钮 → 立即关闭力矩，无论处于何种状态。</p></td>
+<td><p>提供独立的停止通路，并依据机器人/控制器安全设计验证其切断力矩的行为。</p></td>
 </tr>
 </tbody>
 </table>
@@ -494,18 +497,21 @@
 <h2>安全层位于何处<a class="headerlink" href="#id3" title="Link to this heading">¶</a></h2>
 <pre  class="mermaid">
         flowchart LR
-    P[Policy ONNX] --&gt; S[Safety layer&lt;br/&gt;C++ on robot computer]
-    S --&gt;|safe target| D[Motor driver]
+    P[Policy ONNX] --&gt; S[Deploy-side safety layer]
+    S --&gt;|checked target| D[Motor driver]
     D --&gt;|encoder + IMU| Pre[Observation builder]
     Pre --&gt; P
     S -.-&gt;|fault| OP[Operator UI]
-    OP -.-&gt;|E-stop| D
-    </pre><p>把硬实时的安全检查放在部署控制器中，而不是训练脚本里。仓库不实现生产级的电机驱动器
-安全回路——该边界由你构建并测试。</p>
+    OP -.-&gt;|stop path| D
+    </pre><p>把硬实时的安全检查放在部署控制器中，而不是训练脚本里。仓库不实现生产级电机驱动器
+安全回路、看门狗、姿态监控或急停。软件钳制和策略检查不能替代独立设计的安全功能。</p>
+<p>训练侧 <code class="docutils literal notranslate"><span class="pre">BaseAction</span></code> 会检查动作张量的形状、dtype 和设备，并记录有限值判定。只有配置
+<code class="docutils literal notranslate"><span class="pre">clip</span></code> 时才对仿射输出钳制；保留的 G1/Go2 owner 未配置该键。这些检查不构成硬件安全
+保证。</p>
 </section>
 <section id="id4">
-<h2>策略假定你已配置的内容<a class="headerlink" href="#id4" title="Link to this heading">¶</a></h2>
-<p>策略期望的是其训练 owner 所声明的动作映射与限位：</p>
+<h2>动作映射的输入<a class="headerlink" href="#id4" title="Link to this heading">¶</a></h2>
+<p>从所选 owner 和 composed 场景派生部署侧映射：</p>
 <div class="table-wrapper colwidths-auto docutils container">
 <table class="docutils align-default">
 <thead>
@@ -515,30 +521,31 @@
 </thead>
 <tbody>
 <tr class="row-even"><td><p>动作缩放</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">env.actions.joint_pos.scale</span></code>（该 owner 为标量 <code class="docutils literal notranslate"><span class="pre">2.0</span></code>；其他 owner 声明按 actuator 解析的正则 → 数值映射）</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">env.actions.joint_pos.scale</span></code>，可以是标量或按 actuator 解析的正则 → 数值映射</p></td>
 </tr>
 <tr class="row-odd"><td><p>默认关节角</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">use_default_offset:</span> <span class="pre">true</span></code>，即 owner 场景 XML 中 <code class="docutils literal notranslate"><span class="pre">stand</span></code> keyframe 的关节段</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">use_default_offset:</span> <span class="pre">true</span></code> 和场景的 <code class="docutils literal notranslate"><span class="pre">default_keyframe_name</span></code>（当前 G1 owner 为 <code class="docutils literal notranslate"><span class="pre">stand</span></code>，Go2 为 <code class="docutils literal notranslate"><span class="pre">home</span></code>）</p></td>
 </tr>
 <tr class="row-even"><td><p>关节限位</p></td>
-<td><p>场景 XML 中的 <code class="docutils literal notranslate"><span class="pre">jnt_range</span></code></p></td>
+<td><p>composed 场景中的关节范围；它们不会自动成为部署侧动作钳制</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">kp</span></code> / <code class="docutils literal notranslate"><span class="pre">kd</span></code></p></td>
-<td><p>场景 XML 中 position actuator 的 <code class="docutils literal notranslate"><span class="pre">gainprm</span></code> / <code class="docutils literal notranslate"><span class="pre">biasprm</span></code></p></td>
+<tr class="row-odd"><td><p>标称 <code class="docutils literal notranslate"><span class="pre">kp</span></code> / <code class="docutils literal notranslate"><span class="pre">kd</span></code></p></td>
+<td><p>composed 机器人 XML 中 position actuator 的 <code class="docutils literal notranslate"><span class="pre">kp</span></code> / <code class="docutils literal notranslate"><span class="pre">kv</span></code>，以及任何已启用的 <code class="docutils literal notranslate"><span class="pre">env.events.pd_gains</span></code> reset 随机化</p></td>
 </tr>
 </tbody>
 </table>
 </div>
-<p>请从 owner YAML 及其场景派生这些量，并原样复现 owner 解析后的逐 actuator 缩放——
-标量 owner 与正则映射型 owner 不可互换。不要把关节范围或增益手工复制到第二处，那会
-与资产静默漂移。</p>
+<p>必须原样复现 owner 解析后的逐 actuator 缩放，标量与正则映射型 owner 不可互换。对于
+G1 运动跟踪，还要处理运动和编码器偏置项。避免把数值手工复制到另一处，使其与所选资产
+和运行配置静默漂移。</p>
 </section>
 <section id="id5">
 <h2>交接测试<a class="headerlink" href="#id5" title="Link to this heading">¶</a></h2>
-<p>在把 策略 → 安全层 → 电机 集成起来之前，先隔离测试安全层：</p>
+<p>在把 策略 → 安全层 → 电机 集成起来之前，先隔离测试安全层。以下是建议的部署侧测试，
+不是 UniLab 已在硬件上运行的测试：</p>
 <ol class="arabic simple">
 <li><p>注入一个 NaN 动作，验证该指令被拒绝。</p></li>
-<li><p>注入一个超范围的关节目标，验证钳制使用了 owner 场景 XML 中的关节范围。</p></li>
+<li><p>注入一个超范围的关节目标，验证钳制使用经过验证的关节限位。</p></li>
 <li><p>在运行途中切断策略输入，验证控制器进入其配置的安全状态。</p></li>
 </ol>
 </section>
@@ -611,9 +618,9 @@
           <div class="toc-tree">
             <ul>
 <li><a class="reference internal" href="#">硬件安全层</a><ul>
-<li><a class="reference internal" href="#id2">必备组件</a></li>
+<li><a class="reference internal" href="#id2">建议的部署侧组件</a></li>
 <li><a class="reference internal" href="#id3">安全层位于何处</a></li>
-<li><a class="reference internal" href="#id4">策略假定你已配置的内容</a></li>
+<li><a class="reference internal" href="#id4">动作映射的输入</a></li>
 <li><a class="reference internal" href="#id5">交接测试</a></li>
 <li><a class="reference internal" href="#id6">另请参阅</a></li>
 </ul>

@@ -262,9 +262,12 @@
 </li>
 <li class="toctree-l2 has-children"><a class="reference internal" href="../../2-user_guide/3-backends/0-index.html">Simulation Backends</a><input aria-label="Toggle navigation of Simulation Backends" class="toctree-checkbox" id="toctree-checkbox-6" name="toctree-checkbox-6" role="switch" type="checkbox"/><label for="toctree-checkbox-6"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/1-mujoco.html">MuJoCo Backend</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/5-genesis.html">Genesis Backend</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/7-newton.html">Newton Backend</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/2-motrix.html">Motrix Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/3-isaacgym.html">IsaacGym Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/4-isaacsim.html">IsaacSim Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/5-genesis.html">Genesis Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/6-drake.html">Drake Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/7-newton.html">Newton Backend</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/8-superdex.html">SuperDex Backend</a></li>
 </ul>
 </li>
@@ -354,6 +357,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../6-agent_quick_reference.html">Agent Quick Reference</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../7-motion_assets.html">Motion Asset Migration (Hugging Face)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../8-tensor_runtime_production.html">Tensor Runtime Productionization</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../9-sim2sim_contract_status.html">Sim2Sim Contract Status</a></li>
 </ul>
 </li><li class="toctree-l1 has-children"><a class="reference internal" href="../../5-reference/0-index.html">Reference</a><input aria-label="Toggle navigation of Reference" class="toctree-checkbox" id="toctree-checkbox-19" name="toctree-checkbox-19" role="switch" type="checkbox"/><label for="toctree-checkbox-19"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="../../5-reference/1-api/0-index.html">API Reference</a></li>
@@ -456,10 +460,19 @@ summary close to the code paths.</p>
 <h2>Runtime Shapes<a class="headerlink" href="#runtime-shapes" title="Link to this heading">¶</a></h2>
 <section id="synchronous-ppo-paths">
 <h3>Synchronous PPO Paths<a class="headerlink" href="#synchronous-ppo-paths" title="Link to this heading">¶</a></h3>
-<p><code class="docutils literal notranslate"><span class="pre">src/unilab/scripts/train_rsl_rl.py</span></code> composes Hydra config,
-calls registry bootstrap, constructs the strict <code class="docutils literal notranslate"><span class="pre">TorchEnv</span></code> through
-<code class="docutils literal notranslate"><span class="pre">registry.make(...)</span></code>, and runs the learner in the same process. The RSL-RL path
-adapts that tensor boundary through <code class="docutils literal notranslate"><span class="pre">src/unilab/rl/</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">src/unilab/scripts/train_rsl_rl.py</span></code> composes Hydra config, calls registry
+bootstrap, constructs the strict <code class="docutils literal notranslate"><span class="pre">TorchEnv</span></code> through <code class="docutils literal notranslate"><span class="pre">registry.make(...)</span></code>, and
+runs the learner in the same process. The default is single-process. When
+<code class="docutils literal notranslate"><span class="pre">CUDA_VISIBLE_DEVICES</span></code> selects multiple GPUs, the parent starts local workers
+through the PyTorch elastic launcher and each worker enters the same script.
+The RSL-RL path adapts the tensor boundary through <code class="docutils literal notranslate"><span class="pre">src/unilab/rl/</span></code>.</p>
+<p>Every rank creates the configured <code class="docutils literal notranslate"><span class="pre">algo.num_envs</span></code>, a policy copy, and rollout
+storage; data and GAE are not exchanged across ranks. RSL-RL owns startup model
+broadcast, adaptive-KL scalar synchronization, and gradient averaging for each
+PPO mini-batch. UniLab’s launcher owns only device/rank setup, the shared log
+directory, seed offsets, and process-failure propagation. Only rank 0 writes
+logs and checkpoints; normalizer buffers, curriculum, and episode statistics
+remain rank-local.</p>
 </section>
 <section id="async-appo-and-off-policy-paths">
 <h3>Async APPO And Off-Policy Paths<a class="headerlink" href="#async-appo-and-off-policy-paths" title="Link to this heading">¶</a></h3>
@@ -489,6 +502,8 @@ CUDA-native backends remain device-resident.</p></li>
 learner code, not env code.</p></li>
 <li><p>Collector/learner protocols must reuse the existing IPC primitives instead of
 creating ad-hoc parallel protocols in scripts.</p></li>
+<li><p>Multi-GPU PPO follows RSL-RL’s distributed contract. <code class="docutils literal notranslate"><span class="pre">algo.num_envs</span></code> is a
+per-rank value and is never silently divided by world size in scripts.</p></li>
 </ul>
 </section>
 <section id="evidence-in-repo">

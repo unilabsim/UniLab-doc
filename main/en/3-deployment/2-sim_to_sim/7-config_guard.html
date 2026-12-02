@@ -262,9 +262,12 @@
 </li>
 <li class="toctree-l2 has-children"><a class="reference internal" href="../../2-user_guide/3-backends/0-index.html">Simulation Backends</a><input aria-label="Toggle navigation of Simulation Backends" class="toctree-checkbox" id="toctree-checkbox-6" name="toctree-checkbox-6" role="switch" type="checkbox"/><label for="toctree-checkbox-6"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/1-mujoco.html">MuJoCo Backend</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/5-genesis.html">Genesis Backend</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/7-newton.html">Newton Backend</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/2-motrix.html">Motrix Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/3-isaacgym.html">IsaacGym Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/4-isaacsim.html">IsaacSim Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/5-genesis.html">Genesis Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/6-drake.html">Drake Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/7-newton.html">Newton Backend</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/8-superdex.html">SuperDex Backend</a></li>
 </ul>
 </li>
@@ -354,6 +357,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../4-developer_guide/6-agent_quick_reference.html">Agent Quick Reference</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../4-developer_guide/7-motion_assets.html">Motion Asset Migration (Hugging Face)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../4-developer_guide/8-tensor_runtime_production.html">Tensor Runtime Productionization</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../4-developer_guide/9-sim2sim_contract_status.html">Sim2Sim Contract Status</a></li>
 </ul>
 </li><li class="toctree-l1 has-children"><a class="reference internal" href="../../5-reference/0-index.html">Reference</a><input aria-label="Toggle navigation of Reference" class="toctree-checkbox" id="toctree-checkbox-19" name="toctree-checkbox-19" role="switch" type="checkbox"/><label for="toctree-checkbox-19"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="../../5-reference/1-api/0-index.html">API Reference</a></li>
@@ -448,77 +452,125 @@
 </script>
 <section class="tex2jax_ignore mathjax_ignore" id="cross-backend-config-guard">
 <h1>Cross-Backend Config Guard<a class="headerlink" href="#cross-backend-config-guard" title="Link to this heading">¶</a></h1>
-<p>When replaying across backends (train on one backend, <code class="docutils literal notranslate"><span class="pre">eval</span></code> on another), UniLab automatically checks whether the target backend config is compatible with the policy contract captured at training time, so a mismatched config can’t silently load a broken policy. This happens with no manual steps.</p>
-<section id="an-example-that-replays-successfully">
-<h2>An example that replays successfully<a class="headerlink" href="#an-example-that-replays-successfully" title="Link to this heading">¶</a></h2>
-<p>For <code class="docutils literal notranslate"><span class="pre">go2_joystick_flat</span></code>, the MuJoCo and Motrix owners agree on every guarded field, so a cross-backend replay passes directly:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># 1) Train in MuJoCo, producing a checkpoint</span>
-uv<span class="w"> </span>run<span class="w"> </span>train<span class="w"> </span>--algo<span class="w"> </span>ppo<span class="w"> </span>--task<span class="w"> </span>go2_joystick_flat<span class="w"> </span>--sim<span class="w"> </span>mujoco
+<p>When replaying a checkpoint with another owner, UniLab compares the target
+config with the policy contract captured at training time. The check runs
+before environment construction; checkpoint loading has a second dimension
+check. Neither check proves physics or reward parity.</p>
+<section id="a-repository-tested-example">
+<h2>A repository-tested example<a class="headerlink" href="#a-repository-tested-example" title="Link to this heading">¶</a></h2>
+<p>The <code class="docutils literal notranslate"><span class="pre">g1_walk_flat</span></code> MuJoCo and Genesis owners agree on the guarded fields. This
+pair is covered by <code class="docutils literal notranslate"><span class="pre">tests/training/test_sim2sim_resolver.py</span></code> and by the read-only
+owner audit:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Train with MuJoCo, then replay the resulting run with Genesis.</span>
+uv<span class="w"> </span>run<span class="w"> </span>train<span class="w"> </span>--algo<span class="w"> </span>ppo<span class="w"> </span>--task<span class="w"> </span>g1_walk_flat<span class="w"> </span>--sim<span class="w"> </span>mujoco
+uv<span class="w"> </span>run<span class="w"> </span><span class="nb">eval</span><span class="w"> </span>--algo<span class="w"> </span>ppo<span class="w"> </span>--task<span class="w"> </span>g1_walk_flat<span class="w"> </span>--sim<span class="w"> </span>genesis<span class="w"> </span>--load-run<span class="w"> </span>-1
 
-<span class="c1"># 2) Replay the same checkpoint across backends in Motrix — the guard passes, playback runs</span>
-uv<span class="w"> </span>run<span class="w"> </span><span class="nb">eval</span><span class="w">  </span>--algo<span class="w"> </span>ppo<span class="w"> </span>--task<span class="w"> </span>go2_joystick_flat<span class="w"> </span>--sim<span class="w"> </span>mujoco<span class="w"> </span>--load-run<span class="w"> </span>-1
+<span class="c1"># Audit composed PPO owners without creating an environment.</span>
+uv<span class="w"> </span>run<span class="w"> </span>scripts/audit_sim2sim_contracts.py<span class="w"> </span>--trees<span class="w"> </span>ppo
 </pre></div>
 </div>
+<p>The audit currently prints <code class="docutils literal notranslate"><span class="pre">TRANSFERABLE</span></code> for the MuJoCo/Genesis pair. This is
+a statement about its compared config fields only. Use an explicit run ID
+instead of <code class="docutils literal notranslate"><span class="pre">-1</span></code> when the latest run is not the intended source run.</p>
 </section>
-<section id="how-the-guard-chain-works">
-<h2>How the guard chain works<a class="headerlink" href="#how-the-guard-chain-works" title="Link to this heading">¶</a></h2>
+<section id="guard-chain">
+<h2>Guard chain<a class="headerlink" href="#guard-chain" title="Link to this heading">¶</a></h2>
 <ol class="arabic simple">
-<li><p><strong>At train time</strong>: <code class="docutils literal notranslate"><span class="pre">ExperimentTracker</span></code> snapshots the contract fields that define policy I/O into <code class="docutils literal notranslate"><span class="pre">contract_snapshot</span></code> in <code class="docutils literal notranslate"><span class="pre">run_config.json</span></code> (the checkpoint format is untouched, so historical checkpoints stay compatible).</p></li>
-<li><p><strong>At replay time</strong>: <code class="docutils literal notranslate"><span class="pre">eval</span></code> loads the <strong>target backend</strong> owner config selected by <code class="docutils literal notranslate"><span class="pre">--sim</span></code> (e.g. <code class="docutils literal notranslate"><span class="pre">src/unilab/conf/ppo/task/go2_joystick_flat/motrix.yaml</span></code>) and injects <code class="docutils literal notranslate"><span class="pre">training.play_only=true</span></code>. If the task has no owner config for the requested backend, <code class="docutils literal notranslate"><span class="pre">eval</span></code> falls back to a sibling backend owner of the same task and re-applies the requested backend through the allowlisted <code class="docutils literal notranslate"><span class="pre">training.sim_backend</span></code> override (<code class="docutils literal notranslate"><span class="pre">train</span></code> still requires the owner config to exist); the guard chain below is unaffected.</p></li>
-<li><p><strong>Before env creation</strong>: the play entrypoints (rsl_rl / appo / sac / flashsac) call <code class="docutils literal notranslate"><span class="pre">resolve_sim2sim_config</span></code>, comparing the target config against the source run’s contract snapshot field by field.</p></li>
-<li><p><strong>At weight load</strong>: <code class="docutils literal notranslate"><span class="pre">policy_load_dim_guard</span></code> wraps checkpoint loading, re-raising cryptic tensor shape-mismatch errors as a clear sim2sim diagnostic.</p></li>
+<li><p><strong>Training:</strong> <code class="docutils literal notranslate"><span class="pre">ExperimentTracker.start()</span></code> writes <code class="docutils literal notranslate"><span class="pre">run_config.json</span></code> beside the
+run’s checkpoints, including a <code class="docutils literal notranslate"><span class="pre">contract_snapshot</span></code> extracted by
+<code class="docutils literal notranslate"><span class="pre">extract_contract_snapshot</span></code>. The checkpoint tensors are not rewritten. For
+PPO, the default location is
+<code class="docutils literal notranslate"><span class="pre">logs/rsl_rl_ppo/&lt;TaskName&gt;/&lt;run&gt;/run_config.json</span></code>.</p></li>
+<li><p><strong>Owner selection:</strong> <code class="docutils literal notranslate"><span class="pre">eval</span></code> composes the target selected by <code class="docutils literal notranslate"><span class="pre">--algo</span></code>,
+<code class="docutils literal notranslate"><span class="pre">--task</span></code>, and <code class="docutils literal notranslate"><span class="pre">--sim</span></code>, then injects <code class="docutils literal notranslate"><span class="pre">training.play_only=true</span></code>. On the normal
+training-script eval route, a missing target owner can fall back to a
+sibling owner with the requested backend reapplied internally; training has
+no such fallback. The preflight still runs, and this fallback is not a
+task-support claim or a guarantee for every dedicated viewer route.</p></li>
+<li><p><strong>Before environment creation:</strong> PPO/APPO/SAC/FlashSAC playback calls
+<code class="docutils literal notranslate"><span class="pre">resolve_sim2sim_config</span></code> with the source run directory and target config.</p></li>
+<li><p><strong>Weight loading:</strong> <code class="docutils literal notranslate"><span class="pre">policy_load_dim_guard</span></code> translates checkpoint tensor
+size-mismatch errors into a sim2sim diagnostic. Unrelated load errors pass
+through unchanged.</p></li>
 </ol>
 </section>
-<section id="what-the-guard-covers">
-<h2>What the guard covers<a class="headerlink" href="#what-the-guard-covers" title="Link to this heading">¶</a></h2>
-<p>Fields are classified by dotted path into three tiers (see <code class="docutils literal notranslate"><span class="pre">src/unilab/utils/sim2sim.py</span></code>):</p>
+<section id="guarded-fields">
+<h2>Guarded fields<a class="headerlink" href="#guarded-fields" title="Link to this heading">¶</a></h2>
+<p>The authoritative lists are in <code class="docutils literal notranslate"><span class="pre">src/unilab/utils/sim2sim.py</span></code>.</p>
 <div class="table-wrapper colwidths-auto docutils container">
 <table class="docutils align-default">
 <thead>
 <tr class="row-odd"><th class="head"><p>Tier</p></th>
 <th class="head"><p>Behavior</p></th>
-<th class="head"><p>Fields</p></th>
+<th class="head"><p>Current fields</p></th>
 </tr>
 </thead>
 <tbody>
 <tr class="row-even"><td><p><strong>DENYLIST</strong></p></td>
-<td><p>Mismatch → <code class="docutils literal notranslate"><span class="pre">CrossBackendIncompatibleError</span></code>, aborts</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">algo.obs_groups</span></code>, Manager-Based <code class="docutils literal notranslate"><span class="pre">env.observations</span></code> / <code class="docutils literal notranslate"><span class="pre">env.actions</span></code> / policy and critic group mapping, <code class="docutils literal notranslate"><span class="pre">algo.actor.hidden_dims</span></code> / <code class="docutils literal notranslate"><span class="pre">algo.critic.hidden_dims</span></code>, <code class="docutils literal notranslate"><span class="pre">algo.actor.obs_normalization</span></code> / <code class="docutils literal notranslate"><span class="pre">algo.critic.obs_normalization</span></code> / <code class="docutils literal notranslate"><span class="pre">algo.obs_normalization</span></code>, <code class="docutils literal notranslate"><span class="pre">env.commands.motion.params.sampling_mode</span></code>, plus the historical snapshot key <code class="docutils literal notranslate"><span class="pre">env.control_config.action_scale</span></code> (retired from current owner configs)</p></td>
+<td><p>A value mismatch raises <code class="docutils literal notranslate"><span class="pre">CrossBackendIncompatibleError</span></code> in strict mode</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">algo.obs_groups</span></code>; <code class="docutils literal notranslate"><span class="pre">env.observations</span></code>; <code class="docutils literal notranslate"><span class="pre">env.actions</span></code>; <code class="docutils literal notranslate"><span class="pre">env.policy_observation_group</span></code>; <code class="docutils literal notranslate"><span class="pre">env.critic_observation_group</span></code>; <code class="docutils literal notranslate"><span class="pre">env.control_config.action_scale</span></code>; <code class="docutils literal notranslate"><span class="pre">env.ctrl_dt</span></code>; <code class="docutils literal notranslate"><span class="pre">env.commands.vel_limit</span></code>; <code class="docutils literal notranslate"><span class="pre">env.commands.motion.params.sampling_mode</span></code>; <code class="docutils literal notranslate"><span class="pre">algo.actor.hidden_dims</span></code>; <code class="docutils literal notranslate"><span class="pre">algo.critic.hidden_dims</span></code>; <code class="docutils literal notranslate"><span class="pre">algo.actor.obs_normalization</span></code>; <code class="docutils literal notranslate"><span class="pre">algo.critic.obs_normalization</span></code>; <code class="docutils literal notranslate"><span class="pre">algo.obs_normalization</span></code></p></td>
 </tr>
 <tr class="row-odd"><td><p><strong>WARNING_LIST</strong></p></td>
-<td><p>Prints a warning, continues</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">reward.*</span></code>, <code class="docutils literal notranslate"><span class="pre">env.control_config.simulate_action_latency</span></code></p></td>
+<td><p>Prints a warning and continues</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">reward.scales</span></code>, <code class="docutils literal notranslate"><span class="pre">reward.base_height_target</span></code>, <code class="docutils literal notranslate"><span class="pre">reward.max_tilt_deg</span></code>, <code class="docutils literal notranslate"><span class="pre">reward.min_base_height</span></code>, <code class="docutils literal notranslate"><span class="pre">env.control_config.simulate_action_latency</span></code></p></td>
 </tr>
 <tr class="row-even"><td><p><strong>ALLOWLIST</strong></p></td>
-<td><p>Free to override, not checked</p></td>
+<td><p>Excluded from the snapshot</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">training.sim_backend</span></code>, <code class="docutils literal notranslate"><span class="pre">env.scene</span></code>, <code class="docutils literal notranslate"><span class="pre">training.play_steps</span></code>, <code class="docutils literal notranslate"><span class="pre">env.noise_config</span></code></p></td>
 </tr>
 </tbody>
 </table>
 </div>
+<p><code class="docutils literal notranslate"><span class="pre">env.control_config.action_scale</span></code> is retained for historical snapshots; current
+Manager-Based owners normally express action scaling inside <code class="docutils literal notranslate"><span class="pre">env.actions</span></code>.
+Asymmetric presence of an <code class="docutils literal notranslate"><span class="pre">env.*</span></code> DENYLIST field also fails closed because the
+guard cannot prove that an omitted side’s runtime default is equivalent.</p>
+<p>Two narrow normalizations avoid false denials: <code class="docutils literal notranslate"><span class="pre">log_goal</span></code> and <code class="docutils literal notranslate"><span class="pre">show_rays</span></code> are
+removed from <code class="docutils literal notranslate"><span class="pre">env.actions</span></code> comparisons because they only affect playback debug
+visualization, and the ray-caster identity <code class="docutils literal notranslate"><span class="pre">uni_ray</span></code> is normalized to <code class="docutils literal notranslate"><span class="pre">uniray</span></code>.
+Other observation/action changes remain guarded.</p>
+<p>The whole current Manager-Based <code class="docutils literal notranslate"><span class="pre">reward</span></code> mapping is <strong>not</strong> snapshotted. In
+particular, <code class="docutils literal notranslate"><span class="pre">reward.&lt;term&gt;.weight</span></code> is not covered by <code class="docutils literal notranslate"><span class="pre">reward.scales</span></code>. Run
+<a class="reference internal" href="4-reward_parity.html"><span class="doc">Reward Parity Across Backends</span></a> separately.</p>
 </section>
-<section id="when-denylist-fields-differ">
-<h2>When DENYLIST fields differ<a class="headerlink" href="#when-denylist-fields-differ" title="Link to this heading">¶</a></h2>
-<p>If the target backend’s DENYLIST fields differ from training (e.g. a task whose two owners use different <code class="docutils literal notranslate"><span class="pre">action_scale</span></code> values), the guard aborts before env creation and lists the diverging fields. Two ways to resolve:</p>
-<ul class="simple">
-<li><p><strong>Align the contract</strong> (recommended): make the target owner’s DENYLIST fields match the training backend, then replay.</p></li>
-<li><p><strong>Force through</strong> (at your own risk): <code class="docutils literal notranslate"><span class="pre">uv</span> <span class="pre">run</span> <span class="pre">eval</span> <span class="pre">...</span> <span class="pre">training.sim2sim_strict=false</span></code> downgrades DENYLIST mismatches to warnings. It does <strong>not</strong> bypass the snapshot-integrity checks below.</p></li>
-</ul>
-<blockquote>
-<div><p>Minimum supported snapshot format: the guard fails closed (raises <code class="docutils literal notranslate"><span class="pre">CrossBackendIncompatibleError</span></code>) when the source run’s <code class="docutils literal notranslate"><span class="pre">run_config.json</span></code> is missing, is not valid JSON, has no <code class="docutils literal notranslate"><span class="pre">contract_snapshot</span></code> mapping, or contains keys outside the current contract schema — including the retired legacy keys <code class="docutils literal notranslate"><span class="pre">env.sampling_mode</span></code>, <code class="docutils literal notranslate"><span class="pre">algo.policy.actor_hidden_dims</span></code>, <code class="docutils literal notranslate"><span class="pre">algo.policy.critic_hidden_dims</span></code>, and <code class="docutils literal notranslate"><span class="pre">algo.empirical_normalization</span></code>, which are no longer aliased. Starting from the first release that ships this change, only canonical <code class="docutils literal notranslate"><span class="pre">contract_snapshot</span></code> mappings written by training runs on the 1.3.5 baseline schema are supported, and the breaking change is not backported to 1.3.5 patch releases. There is no offline migration tool: to reuse an older run, retrain the policy with the current version (checkpoint weights are unchanged) and replay from the new run.</p>
-</div></blockquote>
-<p>Manager-Based snapshots store the complete typed observation and action declarations from
-Hydra. A snapshot from before those fields existed cannot prove that its policy I/O is
-equivalent to a Manager-Based target, so asymmetric presence fails closed. Set
-<code class="docutils literal notranslate"><span class="pre">training.sim2sim_strict=false</span></code> only as an explicit user override; the load-time dimension
-guard still remains active.</p>
+<section id="mismatches-and-snapshot-integrity">
+<h2>Mismatches and snapshot integrity<a class="headerlink" href="#mismatches-and-snapshot-integrity" title="Link to this heading">¶</a></h2>
+<p>To resolve a DENYLIST mismatch, align the target owner’s policy-I/O contract
+with the training contract. An explicit
+<code class="docutils literal notranslate"><span class="pre">uv</span> <span class="pre">run</span> <span class="pre">eval</span> <span class="pre">...</span> <span class="pre">training.sim2sim_strict=false</span></code> downgrades contract mismatches
+to warnings, including structural-presence mismatches. It does not bypass
+snapshot-integrity validation or the checkpoint dimension guard.</p>
+<p>Replay fails closed, regardless of <code class="docutils literal notranslate"><span class="pre">sim2sim_strict</span></code>, when the source
+<code class="docutils literal notranslate"><span class="pre">run_config.json</span></code> is missing, invalid JSON, not a JSON object, lacks a mapping
+<code class="docutils literal notranslate"><span class="pre">contract_snapshot</span></code>, or contains keys outside the current schema. Retired keys
+such as <code class="docutils literal notranslate"><span class="pre">env.sampling_mode</span></code>, <code class="docutils literal notranslate"><span class="pre">algo.policy.actor_hidden_dims</span></code>,
+<code class="docutils literal notranslate"><span class="pre">algo.policy.critic_hidden_dims</span></code>, and <code class="docutils literal notranslate"><span class="pre">algo.empirical_normalization</span></code> are not
+aliased. There is no offline migration tool: create a new training run with a
+supported snapshot, or explicitly use a source-less external-checkpoint path.
+Historical weight files are not modified, but weights alone do not satisfy the
+preflight.</p>
+<p>The direct PPO interactive viewers have an explicit
+<code class="docutils literal notranslate"><span class="pre">interactive.sim2sim=false</span></code> escape for external checkpoints that have no
+UniLab run snapshot. Use it only when accepting that the policy-I/O provenance
+is unverified; it does not make a malformed normal eval snapshot valid, and it
+is not a shared APPO/SAC/FlashSAC bypass.</p>
+</section>
+<section id="audit-scope">
+<h2>Audit scope<a class="headerlink" href="#audit-scope" title="Link to this heading">¶</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">uv</span> <span class="pre">run</span> <span class="pre">scripts/audit_sim2sim_contracts.py</span> <span class="pre">--trees</span> <span class="pre">ppo</span> <span class="pre">appo</span> <span class="pre">sac</span> <span class="pre">flashsac</span></code>
+composes owners and compares DENYLIST/WARNING_LIST values without constructing
+an environment. It currently audits MuJoCo/MJWarp/Genesis pairs and
+MuJoCo/Isaac pairs where present. Motrix, Newton, SuperDex, Drake, and
+<code class="docutils literal notranslate"><span class="pre">mtxwarp</span></code> are not automatically covered by those pairs. <code class="docutils literal notranslate"><span class="pre">N/A</span></code> means no audited pair, not
+support or incompatibility; inspect compose errors separately.</p>
 </section>
 <section id="see-also">
 <h2>See also<a class="headerlink" href="#see-also" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p><a class="reference internal" href="1-backend_swap.html"><span class="doc">Backend Swap</span></a></p></li>
 <li><p><a class="reference internal" href="4-reward_parity.html"><span class="doc">Reward Parity Across Backends</span></a></p></li>
-<li><p><a class="reference internal" href="../../../zh_CN/4-developer_guide/9-sim2sim_contract_status.html"><span class="doc">Sim2Sim 跨后端任务契约状态</span></a></p></li>
+<li><p><a class="reference internal" href="5-playback_and_snapshot_differences.html"><span class="doc">Playback and Snapshot Differences</span></a></p></li>
+<li><p><a class="reference internal" href="../../4-developer_guide/9-sim2sim_contract_status.html"><span class="doc">Sim2Sim Contract Status</span></a></p></li>
 </ul>
 </section>
 </section>
@@ -582,10 +634,11 @@ guard still remains active.</p>
           <div class="toc-tree">
             <ul>
 <li><a class="reference internal" href="#">Cross-Backend Config Guard</a><ul>
-<li><a class="reference internal" href="#an-example-that-replays-successfully">An example that replays successfully</a></li>
-<li><a class="reference internal" href="#how-the-guard-chain-works">How the guard chain works</a></li>
-<li><a class="reference internal" href="#what-the-guard-covers">What the guard covers</a></li>
-<li><a class="reference internal" href="#when-denylist-fields-differ">When DENYLIST fields differ</a></li>
+<li><a class="reference internal" href="#a-repository-tested-example">A repository-tested example</a></li>
+<li><a class="reference internal" href="#guard-chain">Guard chain</a></li>
+<li><a class="reference internal" href="#guarded-fields">Guarded fields</a></li>
+<li><a class="reference internal" href="#mismatches-and-snapshot-integrity">Mismatches and snapshot integrity</a></li>
+<li><a class="reference internal" href="#audit-scope">Audit scope</a></li>
 <li><a class="reference internal" href="#see-also">See also</a></li>
 </ul>
 </li>

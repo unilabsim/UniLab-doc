@@ -262,9 +262,12 @@
 </li>
 <li class="toctree-l2 has-children"><a class="reference internal" href="../../2-user_guide/3-backends/0-index.html">Simulation Backends</a><input aria-label="Toggle navigation of Simulation Backends" class="toctree-checkbox" id="toctree-checkbox-6" name="toctree-checkbox-6" role="switch" type="checkbox"/><label for="toctree-checkbox-6"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/1-mujoco.html">MuJoCo Backend</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/5-genesis.html">Genesis Backend</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/7-newton.html">Newton Backend</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/2-motrix.html">Motrix Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/3-isaacgym.html">IsaacGym Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/4-isaacsim.html">IsaacSim Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/5-genesis.html">Genesis Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/6-drake.html">Drake Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/7-newton.html">Newton Backend</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/8-superdex.html">SuperDex Backend</a></li>
 </ul>
 </li>
@@ -354,6 +357,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../4-developer_guide/6-agent_quick_reference.html">Agent Quick Reference</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../4-developer_guide/7-motion_assets.html">Motion Asset Migration (Hugging Face)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../4-developer_guide/8-tensor_runtime_production.html">Tensor Runtime Productionization</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../4-developer_guide/9-sim2sim_contract_status.html">Sim2Sim Contract Status</a></li>
 </ul>
 </li><li class="toctree-l1 has-children"><a class="reference internal" href="../../5-reference/0-index.html">Reference</a><input aria-label="Toggle navigation of Reference" class="toctree-checkbox" id="toctree-checkbox-19" name="toctree-checkbox-19" role="switch" type="checkbox"/><label for="toctree-checkbox-19"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="../../5-reference/1-api/0-index.html">API Reference</a></li>
@@ -449,10 +453,12 @@
 <section class="tex2jax_ignore mathjax_ignore" id="hardware-safety-layers">
 <h1>Hardware Safety Layers<a class="headerlink" href="#hardware-safety-layers" title="Link to this heading">¶</a></h1>
 <p>The policy produces actions under the training contract. A deploy-side safety
-layer must live <strong>between the policy output and the motor driver</strong> and reject
-contract violations before they become actuator commands.</p>
-<section id="required-components">
-<h2>Required components<a class="headerlink" href="#required-components" title="Link to this heading">¶</a></h2>
+layer should live <strong>between the policy output and the motor driver</strong> and reject
+contract violations before they become actuator commands. The following is a
+design checklist, not a set of safety guarantees implemented or hardware-tested
+by UniLab.</p>
+<section id="recommended-deploy-side-components">
+<h2>Recommended deploy-side components<a class="headerlink" href="#recommended-deploy-side-components" title="Link to this heading">¶</a></h2>
 <div class="table-wrapper colwidths-given docutils container">
 <table class="docutils align-default">
 <colgroup>
@@ -466,27 +472,28 @@ contract violations before they become actuator commands.</p>
 </thead>
 <tbody>
 <tr class="row-even"><td><p>Schema check</p></td>
-<td><p>Action has correct dtype, shape, finite values. Reject NaN / Inf.</p></td>
+<td><p>Check action dtype, shape, and finite values; reject NaN / Inf.</p></td>
 </tr>
 <tr class="row-odd"><td><p>Range clamp</p></td>
-<td><p>Clamp each joint target to deploy-configured joint limits.</p></td>
+<td><p>Clamp each joint target to validated deploy-side joint limits.</p></td>
 </tr>
 <tr class="row-even"><td><p>Δ clamp</p></td>
 <td><p>Reject or clamp per-step action deltas using a threshold owned by the
 deploy controller.</p></td>
 </tr>
 <tr class="row-odd"><td><p>Rate limit</p></td>
-<td><p>Slew-rate limit applied AFTER clamp.</p></td>
+<td><p>Apply a validated slew-rate limit after clamping.</p></td>
 </tr>
 <tr class="row-even"><td><p>Watchdog</p></td>
-<td><p>If no fresh action arrives within the controller-owned timeout, hold the
-last known safe target or enter the controller’s safe state.</p></td>
+<td><p>On stale actions, enter a controller-defined state that has been verified
+safe for the robot; do not assume that holding the last target is safe.</p></td>
 </tr>
 <tr class="row-odd"><td><p>Pose monitor</p></td>
-<td><p>Roll / pitch outside operating envelope → triggered fault.</p></td>
+<td><p>Trigger a fault when roll / pitch leaves the validated operating envelope.</p></td>
 </tr>
 <tr class="row-even"><td><p>Operator stop</p></td>
-<td><p>Big red button → instant torque-disable, regardless of state.</p></td>
+<td><p>Provide an independent stop path and verify its torque-removal behavior
+according to the robot/controller safety design.</p></td>
 </tr>
 </tbody>
 </table>
@@ -496,19 +503,24 @@ last known safe target or enter the controller’s safe state.</p></td>
 <h2>Where the safety layer lives<a class="headerlink" href="#where-the-safety-layer-lives" title="Link to this heading">¶</a></h2>
 <pre  class="mermaid">
         flowchart LR
-    P[Policy ONNX] --&gt; S[Safety layer&lt;br/&gt;C++ on robot computer]
-    S --&gt;|safe target| D[Motor driver]
+    P[Policy ONNX] --&gt; S[Deploy-side safety layer]
+    S --&gt;|checked target| D[Motor driver]
     D --&gt;|encoder + IMU| Pre[Observation builder]
     Pre --&gt; P
     S -.-&gt;|fault| OP[Operator UI]
-    OP -.-&gt;|E-stop| D
-    </pre><p>Keep the hard real-time safety checks in the deploy controller, not in the
-training script. The repository does not implement a production motor-driver
-safety loop — that boundary is yours to build and test.</p>
+    OP -.-&gt;|stop path| D
+    </pre><p>Keep hard real-time safety checks in the deploy controller, not in the training
+script. The repository does not implement a production motor-driver safety
+loop, watchdog, pose monitor, or emergency stop. Software clamps and policy
+checks are not substitutes for an independently designed safety function.</p>
+<p>Training-side <code class="docutils literal notranslate"><span class="pre">BaseAction</span></code> does check action tensor shape, dtype, and device and
+records finite-value verdicts. Its affine output clamp runs only when <code class="docutils literal notranslate"><span class="pre">clip</span></code> is
+configured; the retained G1/Go2 owners do not configure that key. These checks
+do not provide a hardware safety guarantee.</p>
 </section>
-<section id="what-the-policy-assumes-you-ve-configured">
-<h2>What the policy assumes you’ve configured<a class="headerlink" href="#what-the-policy-assumes-you-ve-configured" title="Link to this heading">¶</a></h2>
-<p>The policy expects the action mapping and limits its training owner declared:</p>
+<section id="action-mapping-inputs">
+<h2>Action mapping inputs<a class="headerlink" href="#action-mapping-inputs" title="Link to this heading">¶</a></h2>
+<p>Derive the deploy-side mapping from the selected owner and composed scene:</p>
 <div class="table-wrapper colwidths-auto docutils container">
 <table class="docutils align-default">
 <thead>
@@ -518,33 +530,33 @@ safety loop — that boundary is yours to build and test.</p>
 </thead>
 <tbody>
 <tr class="row-even"><td><p>action scale</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">env.actions.joint_pos.scale</span></code> (scalar <code class="docutils literal notranslate"><span class="pre">2.0</span></code> for this owner; other owners declare a regex → value map resolved per actuator)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">env.actions.joint_pos.scale</span></code>, as a scalar or a regex → value map resolved per actuator</p></td>
 </tr>
 <tr class="row-odd"><td><p>default angles</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">use_default_offset:</span> <span class="pre">true</span></code>, i.e. the <code class="docutils literal notranslate"><span class="pre">stand</span></code> keyframe joint block of the owner’s scene XML</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">use_default_offset:</span> <span class="pre">true</span></code> and the scene’s <code class="docutils literal notranslate"><span class="pre">default_keyframe_name</span></code> (<code class="docutils literal notranslate"><span class="pre">stand</span></code> for current G1 owners, <code class="docutils literal notranslate"><span class="pre">home</span></code> for Go2)</p></td>
 </tr>
 <tr class="row-even"><td><p>joint limits</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">jnt_range</span></code> in the scene XML</p></td>
+<td><p>joint ranges in the composed scene; these are not automatically a deploy-side action clamp</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">kp</span></code> / <code class="docutils literal notranslate"><span class="pre">kd</span></code></p></td>
-<td><p>position actuator <code class="docutils literal notranslate"><span class="pre">gainprm</span></code> / <code class="docutils literal notranslate"><span class="pre">biasprm</span></code> in the scene XML</p></td>
+<tr class="row-odd"><td><p>nominal <code class="docutils literal notranslate"><span class="pre">kp</span></code> / <code class="docutils literal notranslate"><span class="pre">kd</span></code></p></td>
+<td><p>position-actuator <code class="docutils literal notranslate"><span class="pre">kp</span></code> / <code class="docutils literal notranslate"><span class="pre">kv</span></code> in the composed robot XML, plus any enabled <code class="docutils literal notranslate"><span class="pre">env.events.pd_gains</span></code> reset randomization</p></td>
 </tr>
 </tbody>
 </table>
 </div>
-<p>Derive these from the owner YAML and its scene, and reproduce the owner’s
-resolved per-actuator scale exactly — a scalar owner and a regex-map owner are
-not interchangeable. Do not hand-copy joint ranges or gains into a second place
-that can silently drift from the asset.</p>
+<p>Reproduce the owner’s resolved per-actuator scale exactly — scalar and regex-map
+owners are not interchangeable. For G1 motion tracking, also account for motion
+and encoder bias terms. Avoid hand-copying values into a second place that can
+silently drift from the selected assets and run configuration.</p>
 </section>
 <section id="hand-off-testing">
 <h2>Hand-off testing<a class="headerlink" href="#hand-off-testing" title="Link to this heading">¶</a></h2>
-<p>Before integrating policy → safety → motor, test the safety layer in
-isolation:</p>
+<p>Before integrating policy → safety → motor, test the safety layer in isolation.
+These are recommended deploy-side tests, not tests UniLab has run on hardware:</p>
 <ol class="arabic simple">
 <li><p>Inject a NaN action and verify the command is rejected.</p></li>
-<li><p>Inject an out-of-range joint target and verify clamping uses the joint range
-from the owner’s scene XML.</p></li>
+<li><p>Inject an out-of-range joint target and verify clamping uses the validated
+joint limits.</p></li>
 <li><p>Cut the policy feed mid-run and verify the controller enters its configured
 safe state.</p></li>
 </ol>
@@ -618,9 +630,9 @@ safe state.</p></li>
           <div class="toc-tree">
             <ul>
 <li><a class="reference internal" href="#">Hardware Safety Layers</a><ul>
-<li><a class="reference internal" href="#required-components">Required components</a></li>
+<li><a class="reference internal" href="#recommended-deploy-side-components">Recommended deploy-side components</a></li>
 <li><a class="reference internal" href="#where-the-safety-layer-lives">Where the safety layer lives</a></li>
-<li><a class="reference internal" href="#what-the-policy-assumes-you-ve-configured">What the policy assumes you’ve configured</a></li>
+<li><a class="reference internal" href="#action-mapping-inputs">Action mapping inputs</a></li>
 <li><a class="reference internal" href="#hand-off-testing">Hand-off testing</a></li>
 <li><a class="reference internal" href="#see-also">See also</a></li>
 </ul>

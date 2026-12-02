@@ -262,9 +262,12 @@
 </li>
 <li class="toctree-l2 has-children"><a class="reference internal" href="../../2-user_guide/3-backends/0-index.html">Simulation Backends</a><input aria-label="Toggle navigation of Simulation Backends" class="toctree-checkbox" id="toctree-checkbox-6" name="toctree-checkbox-6" role="switch" type="checkbox"/><label for="toctree-checkbox-6"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/1-mujoco.html">MuJoCo Backend</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/5-genesis.html">Genesis Backend</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/7-newton.html">Newton Backend</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/2-motrix.html">Motrix Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/3-isaacgym.html">IsaacGym Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/4-isaacsim.html">IsaacSim Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/5-genesis.html">Genesis Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/6-drake.html">Drake Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/7-newton.html">Newton Backend</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/8-superdex.html">SuperDex Backend</a></li>
 </ul>
 </li>
@@ -354,6 +357,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../4-developer_guide/6-agent_quick_reference.html">Agent Quick Reference</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../4-developer_guide/7-motion_assets.html">Motion Asset Migration (Hugging Face)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../4-developer_guide/8-tensor_runtime_production.html">Tensor Runtime Productionization</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../4-developer_guide/9-sim2sim_contract_status.html">Sim2Sim Contract Status</a></li>
 </ul>
 </li><li class="toctree-l1 has-children"><a class="reference internal" href="../../5-reference/0-index.html">Reference</a><input aria-label="Toggle navigation of Reference" class="toctree-checkbox" id="toctree-checkbox-19" name="toctree-checkbox-19" role="switch" type="checkbox"/><label for="toctree-checkbox-19"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="../../5-reference/1-api/0-index.html">API Reference</a></li>
@@ -448,62 +452,81 @@
 </script>
 <section class="tex2jax_ignore mathjax_ignore" id="aligning-contact-and-friction-between-backends">
 <h1>Aligning Contact and Friction Between Backends<a class="headerlink" href="#aligning-contact-and-friction-between-backends" title="Link to this heading">¶</a></h1>
-<p>Contact handling is a common source of MuJoCo-vs-Motrix drift. This page shows
-you how to identify and close the gap.</p>
-<section id="diagnostic-probe-contact-early">
-<h2>Diagnostic: probe contact early<a class="headerlink" href="#diagnostic-probe-contact-early" title="Link to this heading">¶</a></h2>
-<p>Run the same owner YAML, reset seed, and deterministic action sequence in both
-backends. Log contact-dependent reward terms from <code class="docutils literal notranslate"><span class="pre">info[&quot;log&quot;]</span></code> and any
-backend-owned contact signals the env already uses. If the nominal contact
-response differs before policy learning is involved, fix the friction / damping
-/ restitution declarations before debugging reward parity.</p>
+<p>Contact import, solver behavior, and sensor semantics are common sources of
+cross-backend drift. Align them before interpreting reward or policy-return
+curves.</p>
+<section id="diagnostic-protocol">
+<h2>Diagnostic protocol<a class="headerlink" href="#diagnostic-protocol" title="Link to this heading">¶</a></h2>
+<p>Compose each backend’s own owner; do not reuse the source backend’s leaf as a
+Hydra override. Fix the owner seed and, where exact initial-state comparison is
+required, set the same explicit reset state. Replay the same deterministic
+action tensor sequence.</p>
+<p>At each step, record the contact sensors used by the task and
+<code class="docutils literal notranslate"><span class="pre">state.info[&quot;reward_components&quot;]</span></code> when available. The latter is the full-width
+weighted reward tensor before environment-<code class="docutils literal notranslate"><span class="pre">dt</span></code> scaling. <code class="docutils literal notranslate"><span class="pre">env.publish_reward_log()</span></code>
+returns the corresponding per-term means as <code class="docutils literal notranslate"><span class="pre">reward/&lt;term&gt;</span></code>. Do not assume that
+<code class="docutils literal notranslate"><span class="pre">info[&quot;log&quot;]</span></code> contains per-term rewards on every training path: native RSL-RL
+PPO logging does not emit those TensorBoard keys.</p>
+<p>Inspect the first divergent transition rather than only the final episode
+return. Once trajectories diverge, later differences no longer isolate a
+contact parameter.</p>
 </section>
-<section id="common-pitfalls">
-<h2>Common pitfalls<a class="headerlink" href="#common-pitfalls" title="Link to this heading">¶</a></h2>
+<section id="alignment-checklist">
+<h2>Alignment checklist<a class="headerlink" href="#alignment-checklist" title="Link to this heading">¶</a></h2>
 <div class="table-wrapper colwidths-auto docutils container">
 <table class="docutils align-default">
 <thead>
-<tr class="row-odd"><th class="head"><p>Pitfall</p></th>
-<th class="head"><p>Symptom</p></th>
-<th class="head"><p>Fix</p></th>
+<tr class="row-odd"><th class="head"><p>Area</p></th>
+<th class="head"><p>What to verify</p></th>
+<th class="head"><p>Current owner boundary</p></th>
 </tr>
 </thead>
 <tbody>
-<tr class="row-even"><td><p>Friction declared on geom in MuJoCo but on material in Motrix</p></td>
-<td><p>One backend has μ=0</p></td>
-<td><p>Declare on both; verify in scene export</p></td>
+<tr class="row-even"><td><p>Geom friction</p></td>
+<td><p>All three friction coefficients, selected geoms, collision masks, and contact-pair behavior</p></td>
+<td><p>Task/robot XML plus the backend’s imported values</p></td>
 </tr>
-<tr class="row-odd"><td><p>Solver iterations too low</p></td>
-<td><p>MuJoCo sinks into floor</p></td>
-<td><p>Increase the backend-owned solver setting in the owner YAML</p></td>
+<tr class="row-odd"><td><p>Solver and integration</p></td>
+<td><p>Timestep, integrator, iterations, contact capacity, and constraint behavior</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">env.sim_dt</span></code>, <code class="docutils literal notranslate"><span class="pre">env.ctrl_dt</span></code>, and backend-owned fields such as <code class="docutils literal notranslate"><span class="pre">env.motrix_max_iterations</span></code>, <code class="docutils literal notranslate"><span class="pre">env.genesis_solver_iterations</span></code>, <code class="docutils literal notranslate"><span class="pre">env.mjwarp_nconmax</span></code>, and <code class="docutils literal notranslate"><span class="pre">env.mjwarp_njmax</span></code></p></td>
 </tr>
-<tr class="row-even"><td><p>Contact-pair specific overrides</p></td>
-<td><p>Inconsistent slip</p></td>
-<td><p>Make pair-level overrides explicit in both backend YAMLs</p></td>
+<tr class="row-even"><td><p>Compliance and restitution</p></td>
+<td><p>Solver reference/impedance and restitution behavior, not just nominal friction</p></td>
+<td><p>Asset declarations and backend import/materialization evidence</p></td>
 </tr>
-<tr class="row-odd"><td><p>Restitution mismatch</p></td>
-<td><p>Bouncy vs sticky landing</p></td>
-<td><p>Set explicitly; defaults differ</p></td>
+<tr class="row-odd"><td><p>Contact observations and rewards</p></td>
+<td><p>Sensor type, force/contact threshold, coordinate frame, and update timing</p></td>
+<td><p>Named public sensor bindings and the terms in <code class="docutils literal notranslate"><span class="pre">env.observations</span></code> / <code class="docutils literal notranslate"><span class="pre">reward</span></code></p></td>
 </tr>
 </tbody>
 </table>
 </div>
+<p>There is no universal translation for every engine’s contact parameters. Keep
+any approximation explicit in the target owner; for example, the SuperDex Go2
+owner sets <code class="docutils literal notranslate"><span class="pre">env.superdex_allow_contact_approximation:</span> <span class="pre">true</span></code> rather than
+claiming MuJoCo-equivalent contact.</p>
 </section>
 <section id="aligning-dr-ranges">
 <h2>Aligning DR ranges<a class="headerlink" href="#aligning-dr-ranges" title="Link to this heading">¶</a></h2>
-<p>Once contact is aligned for the <strong>nominal</strong> parameters, audit DR:</p>
-<ul class="simple">
-<li><p><code class="docutils literal notranslate"><span class="pre">friction_static_mu</span></code> and <code class="docutils literal notranslate"><span class="pre">friction_dynamic_mu</span></code> should be sampled
-identically in both backends.</p></li>
-<li><p>If a DR field is a no-op in one backend, log a warning at episode init.
-Silent ignorance leads to silent reward drift.</p></li>
-</ul>
+<p>Current Manager-Based friction DR uses an <code class="docutils literal notranslate"><span class="pre">env.events.&lt;name&gt;</span></code> term with
+<code class="docutils literal notranslate"><span class="pre">func:</span> <span class="pre">unilab.envs.mdp.geom_friction</span></code>. Its <code class="docutils literal notranslate"><span class="pre">params</span></code> include <code class="docutils literal notranslate"><span class="pre">ranges</span></code>,
+<code class="docutils literal notranslate"><span class="pre">operation</span></code>, optional <code class="docutils literal notranslate"><span class="pre">axes</span></code>, and <code class="docutils literal notranslate"><span class="pre">shared_random</span></code>; it does not use fields named
+<code class="docutils literal notranslate"><span class="pre">friction_static_mu</span></code> or <code class="docutils literal notranslate"><span class="pre">friction_dynamic_mu</span></code>.</p>
+<p>Check the actual randomization stream, selected geom IDs, default values, and
+backend capabilities. Unsupported terms fail closed during capability binding;
+they are not warning-only no-ops. A backend leaf may explicitly disable an
+unsupported event, but that changes the training distribution and must be
+reviewed as such. For example, current SAC/FlashSAC G1 motion owners disable
+<code class="docutils literal notranslate"><span class="pre">foot_friction</span></code> on Genesis, while the Motrix owner disables <code class="docutils literal notranslate"><span class="pre">push_robot</span></code>.</p>
+<p>After nominal contact and DR are aligned, run the reward-parity protocol in
+<a class="reference internal" href="4-reward_parity.html"><span class="doc">Reward Parity Across Backends</span></a>. A passing config guard does not perform any of these
+physical checks.</p>
 </section>
 <section id="see-also">
 <h2>See also<a class="headerlink" href="#see-also" title="Link to this heading">¶</a></h2>
 <ul class="simple">
+<li><p><a class="reference internal" href="2-owner_yaml_swap.html"><span class="doc">Adding a Backend YAML to an Existing Task</span></a></p></li>
 <li><p><a class="reference internal" href="4-reward_parity.html"><span class="doc">Reward Parity Across Backends</span></a></p></li>
-<li><p><a class="reference internal" href="../1-sim_to_real/6-domain_randomization.html"><span class="doc">Domain Randomization for Real-World Transfer</span></a></p></li>
 <li><p><a class="reference internal" href="6-capability_gaps.html"><span class="doc">Capability Gaps</span></a></p></li>
 </ul>
 </section>
@@ -568,8 +591,8 @@ Silent ignorance leads to silent reward drift.</p></li>
           <div class="toc-tree">
             <ul>
 <li><a class="reference internal" href="#">Aligning Contact and Friction Between Backends</a><ul>
-<li><a class="reference internal" href="#diagnostic-probe-contact-early">Diagnostic: probe contact early</a></li>
-<li><a class="reference internal" href="#common-pitfalls">Common pitfalls</a></li>
+<li><a class="reference internal" href="#diagnostic-protocol">Diagnostic protocol</a></li>
+<li><a class="reference internal" href="#alignment-checklist">Alignment checklist</a></li>
 <li><a class="reference internal" href="#aligning-dr-ranges">Aligning DR ranges</a></li>
 <li><a class="reference internal" href="#see-also">See also</a></li>
 </ul>

@@ -261,9 +261,12 @@
 </li>
 <li class="toctree-l2 has-children"><a class="reference internal" href="../../2-user_guide/3-backends/0-index.html">仿真后端</a><input aria-label="Toggle navigation of 仿真后端" class="toctree-checkbox" id="toctree-checkbox-27" name="toctree-checkbox-27" role="switch" type="checkbox"/><label for="toctree-checkbox-27"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/1-mujoco.html">MuJoCo 后端</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/5-genesis.html">Genesis 后端</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/7-newton.html">Newton 后端</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/2-motrix.html">Motrix 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/3-isaacgym.html">IsaacGym 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/4-isaacsim.html">IsaacSim 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/5-genesis.html">Genesis 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/6-drake.html">Drake 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/7-newton.html">Newton 后端</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/8-superdex.html">SuperDex 后端</a></li>
 </ul>
 </li>
@@ -448,74 +451,106 @@
 </script>
 <section class="tex2jax_ignore mathjax_ignore" id="id1">
 <h1>跨后端配置守卫<a class="headerlink" href="#id1" title="Link to this heading">¶</a></h1>
-<p>跨后端回放（在一个后端训练、到另一个后端 <code class="docutils literal notranslate"><span class="pre">eval</span></code>）时，UniLab 会自动校验目标后端配置与训练时的策略契约是否兼容，避免用错配置静默加载出行为异常的策略。整个过程无需手动干预。</p>
+<p>使用另一个 owner 回放 checkpoint 时，UniLab 会把目标配置与训练时捕获的策略契约进行比较。
+检查在创建环境前执行；checkpoint 加载时还有第二层维度检查。两项检查都不能证明物理或
+reward 一致性。</p>
 <section id="id2">
-<h2>一个可成功回放的例子<a class="headerlink" href="#id2" title="Link to this heading">¶</a></h2>
-<p><code class="docutils literal notranslate"><span class="pre">go2_joystick_flat</span></code> 的 MuJoCo 与 Motrix owner 在守卫字段上完全一致，因此跨后端回放可以直接通过：</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># 1) MuJoCo 训练，产生 checkpoint</span>
-uv<span class="w"> </span>run<span class="w"> </span>train<span class="w"> </span>--algo<span class="w"> </span>ppo<span class="w"> </span>--task<span class="w"> </span>go2_joystick_flat<span class="w"> </span>--sim<span class="w"> </span>mujoco
+<h2>仓库测试覆盖的示例<a class="headerlink" href="#id2" title="Link to this heading">¶</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">g1_walk_flat</span></code> 的 MuJoCo 和 Genesis owner 在受守卫字段上保持一致。该组合由
+<code class="docutils literal notranslate"><span class="pre">tests/training/test_sim2sim_resolver.py</span></code> 和只读 owner 审计共同覆盖：</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># 先用 MuJoCo 训练，再用 Genesis 回放生成的 run。</span>
+uv<span class="w"> </span>run<span class="w"> </span>train<span class="w"> </span>--algo<span class="w"> </span>ppo<span class="w"> </span>--task<span class="w"> </span>g1_walk_flat<span class="w"> </span>--sim<span class="w"> </span>mujoco
+uv<span class="w"> </span>run<span class="w"> </span><span class="nb">eval</span><span class="w"> </span>--algo<span class="w"> </span>ppo<span class="w"> </span>--task<span class="w"> </span>g1_walk_flat<span class="w"> </span>--sim<span class="w"> </span>genesis<span class="w"> </span>--load-run<span class="w"> </span>-1
 
-<span class="c1"># 2) Motrix 跨后端回放同一个 checkpoint —— 守卫校验通过，正常播放</span>
-uv<span class="w"> </span>run<span class="w"> </span><span class="nb">eval</span><span class="w">  </span>--algo<span class="w"> </span>ppo<span class="w"> </span>--task<span class="w"> </span>go2_joystick_flat<span class="w"> </span>--sim<span class="w"> </span>mujoco<span class="w"> </span>--load-run<span class="w"> </span>-1
+<span class="c1"># 不创建环境，审计组合后的 PPO owner。</span>
+uv<span class="w"> </span>run<span class="w"> </span>scripts/audit_sim2sim_contracts.py<span class="w"> </span>--trees<span class="w"> </span>ppo
 </pre></div>
 </div>
+<p>审计当前会对 MuJoCo/Genesis 组合输出 <code class="docutils literal notranslate"><span class="pre">TRANSFERABLE</span></code>。这只表示脚本比较的字段一致。如果
+最新 run 不是预期的源 run，应使用显式 run ID，而不是 <code class="docutils literal notranslate"><span class="pre">-1</span></code>。</p>
 </section>
 <section id="id3">
-<h2>生效链路<a class="headerlink" href="#id3" title="Link to this heading">¶</a></h2>
+<h2>守卫链路<a class="headerlink" href="#id3" title="Link to this heading">¶</a></h2>
 <ol class="arabic simple">
-<li><p><strong>训练时</strong>：<code class="docutils literal notranslate"><span class="pre">ExperimentTracker</span></code> 把决定策略 I/O 的契约字段快照进 <code class="docutils literal notranslate"><span class="pre">run_config.json</span></code> 的 <code class="docutils literal notranslate"><span class="pre">contract_snapshot</span></code>（不改动 checkpoint 格式，历史 checkpoint 天然兼容）。</p></li>
-<li><p><strong>回放时</strong>：<code class="docutils literal notranslate"><span class="pre">eval</span></code> 读取 <code class="docutils literal notranslate"><span class="pre">--sim</span></code> 指定的<strong>目标后端</strong> owner 配置（如 <code class="docutils literal notranslate"><span class="pre">src/unilab/conf/ppo/task/go2_joystick_flat/motrix.yaml</span></code>），并注入 <code class="docutils literal notranslate"><span class="pre">training.play_only=true</span></code>。若该任务没有所请求后端的 owner 配置，<code class="docutils literal notranslate"><span class="pre">eval</span></code> 会回退到同任务的兄弟后端 owner，并通过 ALLOWLIST 中的 <code class="docutils literal notranslate"><span class="pre">training.sim_backend</span></code> override 重新指定目标后端（<code class="docutils literal notranslate"><span class="pre">train</span></code> 仍要求 owner 配置必须存在）；下面的守卫链路不受影响。</p></li>
-<li><p><strong>建 env 前</strong>：各 play 入口（rsl_rl / appo / sac / flashsac）调用 <code class="docutils literal notranslate"><span class="pre">resolve_sim2sim_config</span></code>，把目标配置与源 run 的契约快照逐字段比对。</p></li>
-<li><p><strong>加载权重时</strong>：<code class="docutils literal notranslate"><span class="pre">policy_load_dim_guard</span></code> 包裹 checkpoint 加载，把底层 tensor 维度不匹配的晦涩报错重抛为清晰的 sim2sim 诊断。</p></li>
+<li><p><strong>训练：</strong> <code class="docutils literal notranslate"><span class="pre">ExperimentTracker.start()</span></code> 在 run 的 checkpoint 旁写入
+<code class="docutils literal notranslate"><span class="pre">run_config.json</span></code>，其中包含由 <code class="docutils literal notranslate"><span class="pre">extract_contract_snapshot</span></code> 提取的
+<code class="docutils literal notranslate"><span class="pre">contract_snapshot</span></code>。checkpoint 张量不会被改写。PPO 的默认位置是
+<code class="docutils literal notranslate"><span class="pre">logs/rsl_rl_ppo/&lt;TaskName&gt;/&lt;run&gt;/run_config.json</span></code>。</p></li>
+<li><p><strong>Owner 选择：</strong> <code class="docutils literal notranslate"><span class="pre">eval</span></code> 组合 <code class="docutils literal notranslate"><span class="pre">--algo</span></code>、<code class="docutils literal notranslate"><span class="pre">--task</span></code> 和 <code class="docutils literal notranslate"><span class="pre">--sim</span></code> 选定的目标，并注入
+<code class="docutils literal notranslate"><span class="pre">training.play_only=true</span></code>。在普通训练脚本的 eval 路由上，目标 owner 缺失时可以回退到
+兄弟 owner，并在内部重新应用请求的后端；训练没有这种回退。契约预检仍会执行，该回退
+不构成任务支持声明，也不保证适用于每个专用 viewer 路由。</p></li>
+<li><p><strong>创建环境前：</strong> PPO/APPO/SAC/FlashSAC 回放调用 <code class="docutils literal notranslate"><span class="pre">resolve_sim2sim_config</span></code>，传入源 run
+目录和目标配置。</p></li>
+<li><p><strong>加载权重：</strong> <code class="docutils literal notranslate"><span class="pre">policy_load_dim_guard</span></code> 把 checkpoint 张量大小不匹配转换为 sim2sim
+诊断；无关的加载错误保持原样抛出。</p></li>
 </ol>
 </section>
 <section id="id4">
-<h2>守卫的字段<a class="headerlink" href="#id4" title="Link to this heading">¶</a></h2>
-<p>守卫按 dotted path 分三档（定义见 <code class="docutils literal notranslate"><span class="pre">src/unilab/utils/sim2sim.py</span></code>）：</p>
+<h2>受守卫字段<a class="headerlink" href="#id4" title="Link to this heading">¶</a></h2>
+<p>权威列表位于 <code class="docutils literal notranslate"><span class="pre">src/unilab/utils/sim2sim.py</span></code>。</p>
 <div class="table-wrapper colwidths-auto docutils container">
 <table class="docutils align-default">
 <thead>
 <tr class="row-odd"><th class="head"><p>档位</p></th>
 <th class="head"><p>行为</p></th>
-<th class="head"><p>字段</p></th>
+<th class="head"><p>当前字段</p></th>
 </tr>
 </thead>
 <tbody>
 <tr class="row-even"><td><p><strong>DENYLIST</strong></p></td>
-<td><p>差异即 <code class="docutils literal notranslate"><span class="pre">CrossBackendIncompatibleError</span></code>，中断</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">algo.obs_groups</span></code>、Manager-Based <code class="docutils literal notranslate"><span class="pre">env.observations</span></code> / <code class="docutils literal notranslate"><span class="pre">env.actions</span></code> / policy 与 critic group mapping、<code class="docutils literal notranslate"><span class="pre">algo.actor.hidden_dims</span></code> / <code class="docutils literal notranslate"><span class="pre">algo.critic.hidden_dims</span></code>、<code class="docutils literal notranslate"><span class="pre">algo.actor.obs_normalization</span></code> / <code class="docutils literal notranslate"><span class="pre">algo.critic.obs_normalization</span></code> / <code class="docutils literal notranslate"><span class="pre">algo.obs_normalization</span></code>、<code class="docutils literal notranslate"><span class="pre">env.commands.motion.params.sampling_mode</span></code>，以及历史快照键 <code class="docutils literal notranslate"><span class="pre">env.control_config.action_scale</span></code>（当前 owner 配置已不声明）</p></td>
+<td><p>严格模式下，值不匹配会抛出 <code class="docutils literal notranslate"><span class="pre">CrossBackendIncompatibleError</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">algo.obs_groups</span></code>；<code class="docutils literal notranslate"><span class="pre">env.observations</span></code>；<code class="docutils literal notranslate"><span class="pre">env.actions</span></code>；<code class="docutils literal notranslate"><span class="pre">env.policy_observation_group</span></code>；<code class="docutils literal notranslate"><span class="pre">env.critic_observation_group</span></code>；<code class="docutils literal notranslate"><span class="pre">env.control_config.action_scale</span></code>；<code class="docutils literal notranslate"><span class="pre">env.ctrl_dt</span></code>；<code class="docutils literal notranslate"><span class="pre">env.commands.vel_limit</span></code>；<code class="docutils literal notranslate"><span class="pre">env.commands.motion.params.sampling_mode</span></code>；<code class="docutils literal notranslate"><span class="pre">algo.actor.hidden_dims</span></code>；<code class="docutils literal notranslate"><span class="pre">algo.critic.hidden_dims</span></code>；<code class="docutils literal notranslate"><span class="pre">algo.actor.obs_normalization</span></code>；<code class="docutils literal notranslate"><span class="pre">algo.critic.obs_normalization</span></code>；<code class="docutils literal notranslate"><span class="pre">algo.obs_normalization</span></code></p></td>
 </tr>
 <tr class="row-odd"><td><p><strong>WARNING_LIST</strong></p></td>
-<td><p>仅打印 warning，继续</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">reward.*</span></code>、<code class="docutils literal notranslate"><span class="pre">env.control_config.simulate_action_latency</span></code></p></td>
+<td><p>打印 warning 后继续</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">reward.scales</span></code>、<code class="docutils literal notranslate"><span class="pre">reward.base_height_target</span></code>、<code class="docutils literal notranslate"><span class="pre">reward.max_tilt_deg</span></code>、<code class="docutils literal notranslate"><span class="pre">reward.min_base_height</span></code>、<code class="docutils literal notranslate"><span class="pre">env.control_config.simulate_action_latency</span></code></p></td>
 </tr>
 <tr class="row-even"><td><p><strong>ALLOWLIST</strong></p></td>
-<td><p>自由覆盖，不检查</p></td>
+<td><p>不写入快照</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">training.sim_backend</span></code>、<code class="docutils literal notranslate"><span class="pre">env.scene</span></code>、<code class="docutils literal notranslate"><span class="pre">training.play_steps</span></code>、<code class="docutils literal notranslate"><span class="pre">env.noise_config</span></code></p></td>
 </tr>
 </tbody>
 </table>
 </div>
-</section>
-<section id="denylist">
-<h2>当 DENYLIST 字段不一致时<a class="headerlink" href="#denylist" title="Link to this heading">¶</a></h2>
-<p>若目标后端的 DENYLIST 字段与训练时不同（例如某 task 的两端 owner 在 <code class="docutils literal notranslate"><span class="pre">action_scale</span></code> 上取值不同），守卫会在建 env 前中断并列出差异字段。处理方式二选一：</p>
-<ul class="simple">
-<li><p><strong>对齐契约</strong>（推荐）：让目标后端 owner 的 DENYLIST 字段与训练后端一致，再回放。</p></li>
-<li><p><strong>强制放行</strong>（自担风险）：<code class="docutils literal notranslate"><span class="pre">uv</span> <span class="pre">run</span> <span class="pre">eval</span> <span class="pre">...</span> <span class="pre">training.sim2sim_strict=false</span></code>，把 DENYLIST 差异降级为 warning。它<strong>不会</strong>绕过下面的快照完整性检查。</p></li>
-</ul>
-<blockquote>
-<div><p>最低支持快照格式：当源 run 的 <code class="docutils literal notranslate"><span class="pre">run_config.json</span></code> 缺失、不是合法 JSON、缺少 <code class="docutils literal notranslate"><span class="pre">contract_snapshot</span></code> mapping、或含有当前契约 schema 之外的键（包括已退役的 legacy 键 <code class="docutils literal notranslate"><span class="pre">env.sampling_mode</span></code>、<code class="docutils literal notranslate"><span class="pre">algo.policy.actor_hidden_dims</span></code>、<code class="docutils literal notranslate"><span class="pre">algo.policy.critic_hidden_dims</span></code>、<code class="docutils literal notranslate"><span class="pre">algo.empirical_normalization</span></code>，这些键不再做别名解析）时，守卫一律 fail-closed（抛 <code class="docutils literal notranslate"><span class="pre">CrossBackendIncompatibleError</span></code>）。自合入本变更后的首个发布版本起，仅支持 1.3.5 基线 schema 的训练 run 写出的 canonical <code class="docutils literal notranslate"><span class="pre">contract_snapshot</span></code>；该破坏性变更不会回 port 到 1.3.5 patch release。没有离线迁移工具：要复用旧 run，需用当前版本重新训练（checkpoint 权重本身不变），再从新 run 回放。</p>
-</div></blockquote>
-<p>Manager-Based snapshot 会保存 Hydra 中完整的 typed observation/action 声明。缺少这些字段的旧
-snapshot 无法证明其 policy I/O 与 Manager-Based 目标等价，因此不对称出现时会 fail-closed。
-只有用户显式设置 <code class="docutils literal notranslate"><span class="pre">training.sim2sim_strict=false</span></code> 才会继续；加载权重时的维度守卫仍然生效。</p>
+<p><code class="docutils literal notranslate"><span class="pre">env.control_config.action_scale</span></code> 为历史快照保留；当前 Manager-Based owner 通常在
+<code class="docutils literal notranslate"><span class="pre">env.actions</span></code> 内表达动作缩放。<code class="docutils literal notranslate"><span class="pre">env.*</span></code> DENYLIST 字段只在一侧存在时也会 fail closed，因为
+守卫无法证明省略一侧的运行时默认值等价。</p>
+<p>有两项窄范围的规范化用于避免误拒绝：<code class="docutils literal notranslate"><span class="pre">log_goal</span></code> 和 <code class="docutils literal notranslate"><span class="pre">show_rays</span></code> 只影响回放调试可视化，
+比较 <code class="docutils literal notranslate"><span class="pre">env.actions</span></code> 时会移除；ray-caster 身份 <code class="docutils literal notranslate"><span class="pre">uni_ray</span></code> 会规范化为 <code class="docutils literal notranslate"><span class="pre">uniray</span></code>。其他
+observation/action 变化仍受守卫约束。</p>
+<p>当前完整的 Manager-Based <code class="docutils literal notranslate"><span class="pre">reward</span></code> mapping <strong>不会</strong>写入快照。特别是，
+<code class="docutils literal notranslate"><span class="pre">reward.&lt;term&gt;.weight</span></code> 不在 <code class="docutils literal notranslate"><span class="pre">reward.scales</span></code> 的覆盖范围内。必须另行执行
+<a class="reference internal" href="4-reward_parity.html"><span class="doc">跨后端的 Reward 一致性</span></a>。</p>
 </section>
 <section id="id5">
-<h2>另请参阅<a class="headerlink" href="#id5" title="Link to this heading">¶</a></h2>
+<h2>不匹配与快照完整性<a class="headerlink" href="#id5" title="Link to this heading">¶</a></h2>
+<p>出现 DENYLIST 不匹配时，应让目标 owner 的策略 I/O 契约与训练契约对齐。显式执行
+<code class="docutils literal notranslate"><span class="pre">uv</span> <span class="pre">run</span> <span class="pre">eval</span> <span class="pre">...</span> <span class="pre">training.sim2sim_strict=false</span></code> 会把契约不匹配（包括字段只在一侧存在）
+降级为 warning，但不会绕过快照完整性验证或 checkpoint 维度守卫。</p>
+<p>当源 <code class="docutils literal notranslate"><span class="pre">run_config.json</span></code> 缺失、不是合法 JSON、顶层不是 JSON object、缺少 mapping 形式的
+<code class="docutils literal notranslate"><span class="pre">contract_snapshot</span></code>，或包含当前 schema 之外的键时，无论 <code class="docutils literal notranslate"><span class="pre">sim2sim_strict</span></code> 如何设置都会
+fail closed。<code class="docutils literal notranslate"><span class="pre">env.sampling_mode</span></code>、<code class="docutils literal notranslate"><span class="pre">algo.policy.actor_hidden_dims</span></code>、
+<code class="docutils literal notranslate"><span class="pre">algo.policy.critic_hidden_dims</span></code> 和 <code class="docutils literal notranslate"><span class="pre">algo.empirical_normalization</span></code> 等退役键不会再做
+别名解析。仓库没有离线迁移工具：需要创建带有受支持快照的新训练 run，或显式使用无源 run
+的外部 checkpoint 路径。历史权重文件不会被修改，但仅有权重不能满足预检。</p>
+<p>直接 PPO 交互 viewer 为没有 UniLab run 快照的外部 checkpoint 提供显式
+<code class="docutils literal notranslate"><span class="pre">interactive.sim2sim=false</span></code> 开关。只有接受策略 I/O 来源未经验证时才应使用；它不能让正常
+eval 中损坏的快照变为有效，也不是 APPO/SAC/FlashSAC 共用的绕过开关。</p>
+</section>
+<section id="id6">
+<h2>审计范围<a class="headerlink" href="#id6" title="Link to this heading">¶</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">uv</span> <span class="pre">run</span> <span class="pre">scripts/audit_sim2sim_contracts.py</span> <span class="pre">--trees</span> <span class="pre">ppo</span> <span class="pre">appo</span> <span class="pre">sac</span> <span class="pre">flashsac</span></code> 组合 owner 并比较
+DENYLIST/WARNING_LIST 值，不创建环境。当前会审计存在的 MuJoCo/MJWarp/Genesis 组合和
+MuJoCo/Isaac 组合。Motrix、Newton、SuperDex、Drake 和 <code class="docutils literal notranslate"><span class="pre">mtxwarp</span></code> 不会自动包含在这些
+后端对中。<code class="docutils literal notranslate"><span class="pre">N/A</span></code> 表示没有受审计的组合，不表示支持或不兼容；组合错误需要单独检查。</p>
+</section>
+<section id="id7">
+<h2>另请参阅<a class="headerlink" href="#id7" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p><a class="reference internal" href="1-backend_swap.html"><span class="doc">切换后端</span></a></p></li>
 <li><p><a class="reference internal" href="4-reward_parity.html"><span class="doc">跨后端的 Reward 一致性</span></a></p></li>
+<li><p><a class="reference internal" href="5-playback_and_snapshot_differences.html"><span class="doc">回放与快照差异</span></a></p></li>
 <li><p><a class="reference internal" href="../../4-developer_guide/9-sim2sim_contract_status.html"><span class="doc">Sim2Sim 跨后端任务契约状态</span></a></p></li>
 </ul>
 </section>
@@ -580,11 +615,12 @@ snapshot 无法证明其 policy I/O 与 Manager-Based 目标等价，因此不�
           <div class="toc-tree">
             <ul>
 <li><a class="reference internal" href="#">跨后端配置守卫</a><ul>
-<li><a class="reference internal" href="#id2">一个可成功回放的例子</a></li>
-<li><a class="reference internal" href="#id3">生效链路</a></li>
-<li><a class="reference internal" href="#id4">守卫的字段</a></li>
-<li><a class="reference internal" href="#denylist">当 DENYLIST 字段不一致时</a></li>
-<li><a class="reference internal" href="#id5">另请参阅</a></li>
+<li><a class="reference internal" href="#id2">仓库测试覆盖的示例</a></li>
+<li><a class="reference internal" href="#id3">守卫链路</a></li>
+<li><a class="reference internal" href="#id4">受守卫字段</a></li>
+<li><a class="reference internal" href="#id5">不匹配与快照完整性</a></li>
+<li><a class="reference internal" href="#id6">审计范围</a></li>
+<li><a class="reference internal" href="#id7">另请参阅</a></li>
 </ul>
 </li>
 </ul>

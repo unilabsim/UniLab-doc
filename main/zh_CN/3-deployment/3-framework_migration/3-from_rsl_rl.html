@@ -261,9 +261,12 @@
 </li>
 <li class="toctree-l2 has-children"><a class="reference internal" href="../../2-user_guide/3-backends/0-index.html">仿真后端</a><input aria-label="Toggle navigation of 仿真后端" class="toctree-checkbox" id="toctree-checkbox-27" name="toctree-checkbox-27" role="switch" type="checkbox"/><label for="toctree-checkbox-27"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/1-mujoco.html">MuJoCo 后端</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/5-genesis.html">Genesis 后端</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/7-newton.html">Newton 后端</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/2-motrix.html">Motrix 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/3-isaacgym.html">IsaacGym 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/4-isaacsim.html">IsaacSim 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/5-genesis.html">Genesis 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/6-drake.html">Drake 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/7-newton.html">Newton 后端</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/8-superdex.html">SuperDex 后端</a></li>
 </ul>
 </li>
@@ -448,45 +451,58 @@
 </script>
 <section class="tex2jax_ignore mathjax_ignore" id="rsl-rl">
 <h1>从 RSL-RL 迁移<a class="headerlink" href="#rsl-rl" title="Link to this heading">¶</a></h1>
-<p>你已经在独立使用 RSL-RL 了？好消息：UniLab 直接驱动上游 RSL-RL PPO
-（<code class="docutils literal notranslate"><span class="pre">unilab.rl</span></code> 把 env 适配给 <code class="docutils literal notranslate"><span class="pre">rsl_rl.runners.OnPolicyRunner</span></code>），
-而且几乎是即插即用的。</p>
-<section id="unilab">
-<h2>迁移进 UniLab 后你能获得什么<a class="headerlink" href="#unilab" title="Link to this heading">¶</a></h2>
-<ol class="arabic simple">
-<li><p><strong>Env contract。</strong> RSL-RL 把 env 结构留给你自己处理。UniLab 的
-<code class="docutils literal notranslate"><span class="pre">unilab.base.torch_env.TorchEnv</span></code> 标准化了 obs/info/reset 的签名，让并行与复位
-更不容易出错。</p></li>
-<li><p><strong>任务 owner。</strong> 基于 Hydra 的配置组合，外加 registry 驱动的
-backend / task / algo 选择。不再需要为每种机器人编写定制的训练脚本。</p></li>
-<li><p><strong>异步 runner。</strong> 把 RSL-RL PPO 包进 <code class="docutils literal notranslate"><span class="pre">unilab.rl.algos.appo</span></code>，在拥有许多
-CPU 核心的机器上获得更高吞吐量。</p></li>
-<li><p><strong>部署流程。</strong> 配合正确 wrapper 的 ONNX 导出、安全层文档，以及
-<a class="reference internal" href="../1-sim_to_real/1-overview.html"><span class="doc">仿真到真机总览</span></a> 流水线。</p></li>
-</ol>
-</section>
+<p>UniLab 的 PPO 路径直接驱动上游 <code class="docutils literal notranslate"><span class="pre">rsl_rl.runners.OnPolicyRunner</span></code>。
+<code class="docutils literal notranslate"><span class="pre">unilab.rl.adapters.rsl_rl.RslRlVecEnvAdapter</span></code> 把 UniLab <code class="docutils literal notranslate"><span class="pre">TorchEnv</span></code> 契约转换为 RSL-RL 当前
+基于 TensorDict 的 <code class="docutils literal notranslate"><span class="pre">VecEnv</span></code> 接口；PPO 本身没有在 <code class="docutils literal notranslate"><span class="pre">unilab.rl.algos</span></code> 中重新实现。</p>
 <section id="id1">
-<h2>你不会失去什么<a class="headerlink" href="#id1" title="Link to this heading">¶</a></h2>
-<ul class="simple">
-<li><p>相同的 PPO 算法与超参数 —— RSL-RL 是被包装，而非被重新实现。</p></li>
-<li><p>Checkpoint 兼容性：在策略架构匹配的前提下，来自 UniLab 的
-<code class="docutils literal notranslate"><span class="pre">runs/&lt;run&gt;/model_*.pt</span></code> 文件可以被原生 RSL-RL 加载。</p></li>
-</ul>
+<h2>会发生什么变化<a class="headerlink" href="#id1" title="Link to this heading">¶</a></h2>
+<ol class="arabic simple">
+<li><p><strong>环境契约。</strong> <code class="docutils literal notranslate"><span class="pre">TorchEnv.reset()</span></code> 返回 <code class="docutils literal notranslate"><span class="pre">(obs_dict,</span> <span class="pre">info_dict)</span></code>；<code class="docutils literal notranslate"><span class="pre">step()</span></code> 返回的状态中，
+observation、reward 和 done 标志都是张量。适配器为 RSL-RL 映射 actor/critic group 和
+timeout 信息。</p></li>
+<li><p><strong>配置归属。</strong> 任务、后端和算法选择来自 Hydra owner YAML 与顶层 CLI，不再为每个机器人
+编写定制训练脚本。</p></li>
+<li><p><strong>Checkpoint/run 布局。</strong> UniLab PPO run 通常位于
+<code class="docutils literal notranslate"><span class="pre">logs/rsl_rl_ppo/&lt;TaskName&gt;/&lt;run&gt;/</span></code>，<code class="docutils literal notranslate"><span class="pre">model_*.pt</span></code> 与 <code class="docutils literal notranslate"><span class="pre">run_config.json</span></code> 位于同一 run
+目录。resume 使用 <code class="docutils literal notranslate"><span class="pre">algo.load_run</span></code> 和 <code class="docutils literal notranslate"><span class="pre">algo.checkpoint</span></code>。</p></li>
+<li><p><strong>其他算法不是透明包装器。</strong> APPO 使用异步采集和 V-trace 修正；SAC 与 FlashSAC 是
+off-policy。由 PPO 转向 APPO 会改变更新语义和配置。</p></li>
+</ol>
 </section>
 <section id="id2">
 <h2>迁移步骤<a class="headerlink" href="#id2" title="Link to this heading">¶</a></h2>
-<ol class="arabic simple">
-<li><p>把你的 env 移到 <code class="docutils literal notranslate"><span class="pre">unilab.envs.&lt;family&gt;.&lt;task&gt;/</span></code>。</p></li>
-<li><p>把你的训练配置转换为 <code class="docutils literal notranslate"><span class="pre">src/unilab/conf/ppo/&lt;task&gt;/</span></code> 下的一个 Hydra 组。</p></li>
-<li><p>运行 <code class="docutils literal notranslate"><span class="pre">uv</span> <span class="pre">run</span> <span class="pre">train</span> <span class="pre">--algo</span> <span class="pre">ppo</span> <span class="pre">--task</span> <span class="pre">&lt;task&gt;</span> <span class="pre">--sim</span> <span class="pre">&lt;backend&gt;</span></code>。</p></li>
-<li><p>把 reward 曲线与你独立运行的 RSL-RL 基线对比。</p></li>
+<ol class="arabic">
+<li><p>把环境移植到 <code class="docutils literal notranslate"><span class="pre">src/unilab/tasks/</span></code> 下的通用 Manager-Based 任务结构，显式保持
+observation/action 维度和 termination 语义。</p></li>
+<li><p>把训练值翻译到 <code class="docutils literal notranslate"><span class="pre">src/unilab/conf/ppo/config.yaml</span></code> 和
+<code class="docutils literal notranslate"><span class="pre">src/unilab/conf/ppo/task/&lt;task&gt;/</span></code> 下的任务 owner。后端 leaf 只继承同目录的
+<code class="docutils literal notranslate"><span class="pre">base.yaml</span></code> 与 <code class="docutils literal notranslate"><span class="pre">_self_</span></code>。</p></li>
+<li><p>安装后端依赖和当前 RL extra。使用发布包时需要
+<code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">&quot;unilab[unirl]&quot;</span></code>；旧 <code class="docutils literal notranslate"><span class="pre">uni_rl</span></code> extra 已移除。</p></li>
+<li><p>运行标准命令：</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>run<span class="w"> </span>train<span class="w"> </span>--algo<span class="w"> </span>ppo<span class="w"> </span>--task<span class="w"> </span>&lt;task&gt;<span class="w"> </span>--sim<span class="w"> </span>&lt;backend&gt;
+</pre></div>
+</div>
+</li>
+<li><p>先比较固定 transition 的 observation/reward，再与独立 RSL-RL 基线比较学习曲线。</p></li>
 </ol>
+<p>组合后的 <code class="docutils literal notranslate"><span class="pre">cfg.algo</span></code> 子树会传给上游 runner，但迁移仍需检查 RSL-RL 版本相关的 class
+name、observation group、normalization 和超参数语义。不能假设同名字段就会产生相同训练
+行为。</p>
+</section>
+<section id="checkpoint">
+<h2>Checkpoint 兼容边界<a class="headerlink" href="#checkpoint" title="Link to this heading">¶</a></h2>
+<p>UniLab 通过 <code class="docutils literal notranslate"><span class="pre">OnPolicyRunner</span></code> 保存上游 actor/critic state，并附加 UniLab resume 元数据。
+任何外部复用都必须匹配网络结构和 observation/action 布局，但这不保证原生独立 RSL-RL
+环境可以原样 resume UniLab run。</p>
+<p>回放还会在创建环境前验证源 run 的 <code class="docutils literal notranslate"><span class="pre">contract_snapshot</span></code>。没有 <code class="docutils literal notranslate"><span class="pre">run_config.json</span></code> 的外部
+checkpoint 需要显式使用无源 viewer 例外，其策略 I/O 来源未经验证。参见
+<a class="reference internal" href="../2-sim_to_sim/7-config_guard.html"><span class="doc">跨后端配置守卫</span></a>。</p>
 </section>
 <section id="id3">
-<h2>何时不该迁移<a class="headerlink" href="#id3" title="Link to this heading">¶</a></h2>
-<p>如果你已经有一条能用的流水线、没有真实硬件目标，并且你主要只是需要 RSL-RL 提供
-算法 —— 那么 UniLab 就有点杀鸡用牛刀了。当你需要以下任意一项时再用它：多后端、
-异步采集、ONNX 部署，或任务注册。</p>
+<h2>何时不必迁移<a class="headerlink" href="#id3" title="Link to this heading">¶</a></h2>
+<p>如果现有独立流水线只需要 RSL-RL 算法，不需要 UniLab 的任务 owner、后端 capability
+检查、部署工具或其他算法，继续保留该流水线是合理选择。</p>
 </section>
 </section>
 
@@ -549,10 +565,10 @@ CPU 核心的机器上获得更高吞吐量。</p></li>
           <div class="toc-tree">
             <ul>
 <li><a class="reference internal" href="#">从 RSL-RL 迁移</a><ul>
-<li><a class="reference internal" href="#unilab">迁移进 UniLab 后你能获得什么</a></li>
-<li><a class="reference internal" href="#id1">你不会失去什么</a></li>
+<li><a class="reference internal" href="#id1">会发生什么变化</a></li>
 <li><a class="reference internal" href="#id2">迁移步骤</a></li>
-<li><a class="reference internal" href="#id3">何时不该迁移</a></li>
+<li><a class="reference internal" href="#checkpoint">Checkpoint 兼容边界</a></li>
+<li><a class="reference internal" href="#id3">何时不必迁移</a></li>
 </ul>
 </li>
 </ul>

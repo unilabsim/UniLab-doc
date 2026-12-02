@@ -261,9 +261,12 @@
 </li>
 <li class="toctree-l2 has-children"><a class="reference internal" href="../3-backends/0-index.html">仿真后端</a><input aria-label="Toggle navigation of 仿真后端" class="toctree-checkbox" id="toctree-checkbox-27" name="toctree-checkbox-27" role="switch" type="checkbox"/><label for="toctree-checkbox-27"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l3"><a class="reference internal" href="../3-backends/1-mujoco.html">MuJoCo 后端</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../3-backends/5-genesis.html">Genesis 后端</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../3-backends/7-newton.html">Newton 后端</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../3-backends/2-motrix.html">Motrix 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../3-backends/3-isaacgym.html">IsaacGym 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../3-backends/4-isaacsim.html">IsaacSim 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../3-backends/5-genesis.html">Genesis 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../3-backends/6-drake.html">Drake 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../3-backends/7-newton.html">Newton 后端</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../3-backends/8-superdex.html">SuperDex 后端</a></li>
 </ul>
 </li>
@@ -495,9 +498,10 @@ rank 子进程。启动时 rank 0 一次性广播 actor、critic、target critic
 训练不再平均参数，而是在每个实际 optimizer step 前对对应的 actor、critic 或温度梯度
 执行阻塞式 flat-gradient <code class="docutils literal notranslate"><span class="pre">all_reduce(SUM)</span> <span class="pre">/</span> <span class="pre">world_size</span></code>。各 rank 不交换 replay 数据，
 在相同初值、平均梯度和更新顺序下各自维护一致的 optimizer 状态。</p>
-<p>每个 rank 当前只创建一个 collector。每个 rank 都是单卡可见，因此 probe env、
-collector 正式 env、replay、inference ring 与 learner 都落在同一张物理卡上。runtime manifest 的 <code class="docutils literal notranslate"><span class="pre">collector_backend_device</span></code> 记录本 rank 的
-实际绑定。</p>
+<p>每个 rank 当前只创建一个 collector。<code class="docutils literal notranslate"><span class="pre">algo.num_envs</span></code>、<code class="docutils literal notranslate"><span class="pre">algo.batch_size</span></code> 与
+<code class="docutils literal notranslate"><span class="pre">algo.updates_per_step</span></code> 都是每 rank 取值。每个 rank 都是单卡可见，因此 probe env、
+collector 正式 env、replay、inference ring 与 learner 都落在同一张物理卡上。
+runtime manifest 的 <code class="docutils literal notranslate"><span class="pre">collector_backend_device</span></code> 记录本 rank 的实际绑定。</p>
 <p>off-policy 不再有设备字段，GPU 由进程可见性决定。单 rank 只需导出单卡可见；
 多 rank 由父进程导出与 rank 数相同的 opaque 条目：</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nb">export</span><span class="w"> </span><span class="nv">CUDA_VISIBLE_DEVICES</span><span class="o">=</span>&lt;gpu-a&gt;,&lt;gpu-b&gt;
@@ -520,16 +524,9 @@ MuJoCo worker 线程逐核绑定外，collector 进程及其已启动的本地�
 核区内，避免跨 rank 抢占。</p>
 <p>当前限制：</p>
 <ul class="simple">
-<li><p>多卡 actor/critic optimizer CUDA Graph 支持捕获 NCCL gradient all-reduce。首次 capture
-前，DP owner 会先执行一次 eager all-reduce 并同步设备，完成 NCCL collective lazy
-initialization；flat-gradient buffer 在 graph 生命周期内保持固定地址。runtime manifest
-记录 <code class="docutils literal notranslate"><span class="pre">dp_sync.cuda_graph_optimizer_capture=enabled_after_collective_warmup</span></code> 和
-<code class="docutils literal notranslate"><span class="pre">cuda_graph_collective_warmup=true</span></code>。销毁 process group 前会先释放 graph 中的 NCCL 节点。
-Issue #978 的验证环境为 PyTorch 2.7.0+cu128、CUDA 12.8、NCCL 2.26.2、2 × RTX
-6000D；TCP loopback 下同步 all-reduce 和 <code class="docutils literal notranslate"><span class="pre">async_op=True</span></code> + <code class="docutils literal notranslate"><span class="pre">Work.wait()</span></code> 均可 capture/replay，
-默认 stream 与 side stream 均通过；跳过 warmup 时首个 all-reduce 会在 capture 中报
-<code class="docutils literal notranslate"><span class="pre">operation</span> <span class="pre">not</span> <span class="pre">permitted</span> <span class="pre">when</span> <span class="pre">stream</span> <span class="pre">is</span> <span class="pre">capturing</span></code>。有限超时的最小复现见
-<code class="docutils literal notranslate"><span class="pre">scripts/benchmark/rl/reproduce_nccl_cuda_graph_capture.py</span></code>。</p></li>
+<li><p>SAC 附加 DP 梯度同步时会离开 learner 自有的 whole-cycle CUDA Graph 路径；
+DP 梯度平均仍在逐 update 路径执行。<code class="docutils literal notranslate"><span class="pre">algo.algo_params.use_compile=true</span></code> 不表示
+SAC DP 支持 whole-cycle 捕获。</p></li>
 <li><p>MuJoCo 有已提交的多卡 scaling benchmark；mjwarp 的 per-rank device placement 有
 <code class="docutils literal notranslate"><span class="pre">tests/base/backend/test_process_device.py</span></code> 与 off-policy runner/worker 单测覆盖，但仓库中
 尚无 mjwarp 多卡吞吐或收敛 benchmark。</p></li>
@@ -568,12 +565,12 @@ TCP loopback 是唯一稳定传输。</p></li>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">algo.num_envs</span></code></p></td>
 <td><p>int</p></td>
 <td><p>4096</p></td>
-<td><p>并行采集环境数</p></td>
+<td><p>每 rank 的并行采集环境数</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">algo.batch_size</span></code></p></td>
 <td><p>int</p></td>
 <td><p>8192</p></td>
-<td><p>每次 learner 更新的 batch</p></td>
+<td><p>每 rank 每次 learner 更新的 batch</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">algo.replay_buffer_n</span></code></p></td>
 <td><p>int</p></td>
@@ -583,7 +580,7 @@ TCP loopback 是唯一稳定传输。</p></li>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">algo.updates_per_step</span></code></p></td>
 <td><p>int</p></td>
 <td><p>4</p></td>
-<td><p>每个 env step 的 learner 更新数</p></td>
+<td><p>每 rank 每个 env step 的 learner 更新数</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">algo.learning_starts</span></code></p></td>
 <td><p>int</p></td>
@@ -593,7 +590,7 @@ TCP loopback 是唯一稳定传输。</p></li>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">algo.policy_frequency</span></code></p></td>
 <td><p>int</p></td>
 <td><p>4</p></td>
-<td><p>每 N 次 learner 更新做一次 actor/target 更新</p></td>
+<td><p>每 N 次 learner 更新做一次 actor/温度更新；target critic 默认每次 learner 更新都更新</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">algo.max_iterations</span></code></p></td>
 <td><p>int</p></td>
@@ -608,7 +605,7 @@ TCP loopback 是唯一稳定传输。</p></li>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">algo.algo_params.use_compile</span></code></p></td>
 <td><p>bool</p></td>
 <td><p>true</p></td>
-<td><p>learner 更新的 torch.compile</p></td>
+<td><p>learner 更新的 torch.compile；NVIDIA CUDA 始终使用已验证的编译路径，<code class="docutils literal notranslate"><span class="pre">false</span></code> 仅在兼容层提供退出选项</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">algo.seed</span></code></p></td>
 <td><p>int</p></td>
@@ -618,7 +615,7 @@ TCP loopback 是唯一稳定传输。</p></li>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.use_amp</span></code></p></td>
 <td><p>bool</p></td>
 <td><p>true</p></td>
-<td><p>learner 更新路径上的 bf16 autocast</p></td>
+<td><p>启用设备支持的 AMP；dtype 与设备门控由 <code class="docutils literal notranslate"><span class="pre">algo.algo_params.amp_dtype</span></code> 决定</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.log_interval</span></code></p></td>
 <td><p>int</p></td>
@@ -709,7 +706,7 @@ TCP loopback 是唯一稳定传输。</p></li>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">algo.algo_params.amp_dtype</span></code></p></td>
 <td><p>str</p></td>
 <td><p>auto</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">training.use_amp</span></code> 下的 AMP dtype</p></td>
+<td><p>AMP dtype：<code class="docutils literal notranslate"><span class="pre">auto</span></code> 在 CUDA 上选择 bf16；Apple MPS 必须显式选择 <code class="docutils literal notranslate"><span class="pre">bf16</span></code> 并通过运行时能力探测（auto 在 MPS 上关闭 AMP）。CUDA <code class="docutils literal notranslate"><span class="pre">fp16</span></code> 使用 GradScaler，与 whole-cycle graph 不兼容</p></td>
 </tr>
 </tbody>
 </table>
@@ -750,104 +747,109 @@ TCP loopback 是唯一稳定传输。</p></li>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.dp_gradient_wire_dtype</span></code></p></td>
 <td><p>str</p></td>
 <td><p>float32</p></td>
-<td><p>多卡梯度平均的传输 dtype；<code class="docutils literal notranslate"><span class="pre">bfloat16</span></code> 会压缩</p></td>
+<td><p>多卡梯度传输 dtype；<code class="docutils literal notranslate"><span class="pre">bfloat16</span></code> 仅压缩至少含 1024 个元素的 FP32 组，平均前恢复 FP32，且独立于 AMP 改变数值精度</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.nan_guard.enabled</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.replay_storage_dtype</span></code></p></td>
+<td><p>str</p></td>
+<td><p>float16</p></td>
+<td><p>设备 replay 存储：<code class="docutils literal notranslate"><span class="pre">float16</span></code> 量化 obs/action/critic 列，rewards/dones/truncated 保持 FP32，采样 batch 上转 FP32；<code class="docutils literal notranslate"><span class="pre">float32</span></code> 保留完整 FP32 ring</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.nan_guard.enabled</span></code></p></td>
 <td><p>bool</p></td>
 <td><p>true</p></td>
 <td><p>检测非有限张量并转储诊断信息</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.nan_guard.check_interval</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.nan_guard.check_interval</span></code></p></td>
 <td><p>int</p></td>
 <td><p>32</p></td>
 <td><p>NaN 检查之间的 env step 数</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">env.finite_validation_interval</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">env.finite_validation_interval</span></code></p></td>
 <td><p>int</p></td>
 <td><p>32</p></td>
 <td><p>每个批量有限性检查轮询周期的步数（env 持有的校验严格度）</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.collector_tensor_device</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.collector_tensor_device</span></code></p></td>
 <td><p>str</p></td>
 <td><p>auto</p></td>
 <td><p>collector 侧张量设备；<code class="docutils literal notranslate"><span class="pre">auto</span></code> 跟随 learner</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.env_steps_per_sync</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.env_steps_per_sync</span></code></p></td>
 <td><p>int</p></td>
 <td><p>1</p></td>
 <td><p>每次采集同步的 env step 数</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.inference_slot_capacity</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.inference_slot_capacity</span></code></p></td>
 <td><p>int</p></td>
 <td><p>1</p></td>
 <td><p>在途 learner 推理请求数；1 表示严格串行</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.collector_metrics_interval</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.collector_metrics_interval</span></code></p></td>
 <td><p>int</p></td>
 <td><p>32</p></td>
 <td><p>collector 指标刷写间隔（步数）</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.replay_ingress_depth</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.replay_ingress_depth</span></code></p></td>
 <td><p>int</p></td>
 <td><p>2</p></td>
 <td><p>允许在途的 replay ingress 块数</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.replay_ingress_slot_rows</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.replay_ingress_slot_rows</span></code></p></td>
 <td><p>int / null</p></td>
 <td><p>null</p></td>
 <td><p>每个 ingress 块的行数；null = 每个 collector 向量一块</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.replay_prefetch_mode</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.replay_prefetch_mode</span></code></p></td>
 <td><p>str</p></td>
 <td><p>one_tick</p></td>
 <td><p>replay 预取策略</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.trace_enabled</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.trace_enabled</span></code></p></td>
 <td><p>bool</p></td>
 <td><p>false</p></td>
 <td><p>off-policy 运行时的 Chrome trace 剖析</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.trace_output_dir</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.trace_output_dir</span></code></p></td>
 <td><p>str / null</p></td>
 <td><p>null</p></td>
 <td><p>trace 输出目录</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.trace_thread_time</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.trace_thread_time</span></code></p></td>
 <td><p>bool</p></td>
 <td><p>false</p></td>
 <td><p>trace 中包含线程时间</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.trace_cuda_events</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.trace_cuda_events</span></code></p></td>
 <td><p>bool</p></td>
 <td><p>true</p></td>
 <td><p>trace 中记录 CUDA event</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.nvtx_profile_ranges</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.nvtx_profile_ranges</span></code></p></td>
 <td><p>bool</p></td>
 <td><p>false</p></td>
 <td><p>为外部剖析器发出 NVTX range</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.torch_threads.enabled</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.torch_threads.enabled</span></code></p></td>
 <td><p>bool</p></td>
 <td><p>true</p></td>
 <td><p>按进程角色固定 torch CPU 线程数</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.torch_threads.learner_num_threads</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.torch_threads.learner_num_threads</span></code></p></td>
 <td><p>int / str</p></td>
 <td><p>auto</p></td>
 <td><p>learner 的 intra-op 线程数；<code class="docutils literal notranslate"><span class="pre">auto</span></code> 按主机 CPU 数解析</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.torch_threads.collector_num_threads</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.torch_threads.collector_num_threads</span></code></p></td>
 <td><p>int / str</p></td>
 <td><p>auto</p></td>
 <td><p>collector 的 intra-op 线程数</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.dp_collector_cpu_ids</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.dp_collector_cpu_ids</span></code></p></td>
 <td><p>list / null</p></td>
 <td><p>null</p></td>
 <td><p>每个 rank 的显式 CPU id；null 按 <code class="docutils literal notranslate"><span class="pre">cpu_count</span> <span class="pre">//</span> <span class="pre">world_size</span></code> 自动划分</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.logger</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.logger</span></code></p></td>
 <td><p>str</p></td>
 <td><p>tensorboard</p></td>
 <td><p>标量日志后端（<code class="docutils literal notranslate"><span class="pre">tensorboard</span></code> 或 <code class="docutils literal notranslate"><span class="pre">wandb</span></code>）</p></td>

@@ -262,9 +262,12 @@
 </li>
 <li class="toctree-l2 has-children"><a class="reference internal" href="../3-backends/0-index.html">Simulation Backends</a><input aria-label="Toggle navigation of Simulation Backends" class="toctree-checkbox" id="toctree-checkbox-6" name="toctree-checkbox-6" role="switch" type="checkbox"/><label for="toctree-checkbox-6"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l3"><a class="reference internal" href="../3-backends/1-mujoco.html">MuJoCo Backend</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../3-backends/5-genesis.html">Genesis Backend</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../3-backends/7-newton.html">Newton Backend</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../3-backends/2-motrix.html">Motrix Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../3-backends/3-isaacgym.html">IsaacGym Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../3-backends/4-isaacsim.html">IsaacSim Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../3-backends/5-genesis.html">Genesis Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../3-backends/6-drake.html">Drake Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../3-backends/7-newton.html">Newton Backend</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../3-backends/8-superdex.html">SuperDex Backend</a></li>
 </ul>
 </li>
@@ -354,6 +357,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../4-developer_guide/6-agent_quick_reference.html">Agent Quick Reference</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../4-developer_guide/7-motion_assets.html">Motion Asset Migration (Hugging Face)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../4-developer_guide/8-tensor_runtime_production.html">Tensor Runtime Productionization</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../4-developer_guide/9-sim2sim_contract_status.html">Sim2Sim Contract Status</a></li>
 </ul>
 </li><li class="toctree-l1 has-children"><a class="reference internal" href="../../5-reference/0-index.html">Reference</a><input aria-label="Toggle navigation of Reference" class="toctree-checkbox" id="toctree-checkbox-19" name="toctree-checkbox-19" role="switch" type="checkbox"/><label for="toctree-checkbox-19"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="../../5-reference/1-api/0-index.html">API Reference</a></li>
@@ -490,18 +494,43 @@ collectors exchange observations and actions through shared memory and do not ow
 </pre></div>
 </div>
 </section>
-<section id="single-node-multi-gpu-device-placement">
-<h2>Single-node multi-GPU device placement<a class="headerlink" href="#single-node-multi-gpu-device-placement" title="Link to this heading">¶</a></h2>
-<p><code class="docutils literal notranslate"><span class="pre">CUDA_VISIBLE_DEVICES</span></code> is the sole GPU topology source. Each parent entry maps to one
-rank, and within that rank the learner, collector, inference ring, replay ingress, and
-backend payload all use the same physical GPU as local <code class="docutils literal notranslate"><span class="pre">cuda:0</span></code>. Off-policy collectors
-never consume another rank’s device or a parent-global CUDA ordinal.</p>
-<p>IsaacGym, IsaacSim, and Genesis receive the rank-local simulator ordinal through the
-environment override. Genesis binds its process-wide session before initialization.</p>
-<p>MuJoCo has a committed multi-GPU scaling benchmark. The mjwarp per-rank placement contract is
-covered by <code class="docutils literal notranslate"><span class="pre">tests/base/backend/test_process_device.py</span></code> and the off-policy runner/worker unit
-tests; the repository does not currently contain an mjwarp multi-GPU throughput or convergence
-benchmark.</p>
+<section id="single-node-multi-gpu-data-parallelism">
+<h2>Single-node multi-GPU data parallelism<a class="headerlink" href="#single-node-multi-gpu-data-parallelism" title="Link to this heading">¶</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">CUDA_VISIBLE_DEVICES</span></code> is the sole GPU topology source. Each parent entry maps to
+one rank; rank 0 spawns the other ranks, and every rank uses its local <code class="docutils literal notranslate"><span class="pre">cuda:0</span></code>:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nb">export</span><span class="w"> </span><span class="nv">CUDA_VISIBLE_DEVICES</span><span class="o">=</span>&lt;gpu-a&gt;,&lt;gpu-b&gt;
+uv<span class="w"> </span>run<span class="w"> </span>train<span class="w"> </span>--algo<span class="w"> </span>sac<span class="w"> </span>--task<span class="w"> </span>g1_walk_flat<span class="w"> </span>--sim<span class="w"> </span>mujoco<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>training.no_play<span class="o">=</span><span class="nb">true</span>
+</pre></div>
+</div>
+<p>Each rank owns one learner and one collector. Rank 0 broadcasts the actor,
+critics, target critics, and temperature once at startup. Before each actual
+optimizer step, the corresponding flat gradients are synchronously averaged
+with <code class="docutils literal notranslate"><span class="pre">all_reduce(SUM)</span> <span class="pre">/</span> <span class="pre">world_size</span></code>; replay data is not exchanged. <code class="docutils literal notranslate"><span class="pre">algo.num_envs</span></code>,
+<code class="docutils literal notranslate"><span class="pre">algo.batch_size</span></code>, and <code class="docutils literal notranslate"><span class="pre">algo.updates_per_step</span></code> are per-rank values.</p>
+<p>The learner, collector, probe environment, replay, inference ring, and backend
+payload in one rank share the same physical GPU. Rank 0 alone owns the terminal,
+TensorBoard/W&amp;B output, checkpoints, and run metadata. Automatically named
+multi-rank run directories append <code class="docutils literal notranslate"><span class="pre">_gpuxN</span></code>. Collector CPU affinity is partitioned
+per rank by default; <code class="docutils literal notranslate"><span class="pre">training.dp_collector_cpu_ids</span></code> supplies explicit per-rank
+CPU ids.</p>
+<p>Current limits and implementation details:</p>
+<ul class="simple">
+<li><p>The integrated launcher is single-node and uses a run-directory FileStore.
+For NCCL compatibility it defaults <code class="docutils literal notranslate"><span class="pre">NCCL_P2P_DISABLE=1</span></code> and
+<code class="docutils literal notranslate"><span class="pre">NCCL_SHM_DISABLE=1</span></code>; explicit environment values win. These flags do not
+select a particular network interface.</p></li>
+<li><p>Attaching DP gradient synchronization makes SAC leave its learner-owned
+whole-cycle CUDA graph path. DP gradient averaging remains in the per-update
+path; <code class="docutils literal notranslate"><span class="pre">algo.algo_params.use_compile=true</span></code> does not imply SAC DP whole-cycle
+capture.</p></li>
+<li><p>IsaacGym, IsaacSim, and Genesis receive the rank-local simulator ordinal.
+Genesis binds its process-wide session before <code class="docutils literal notranslate"><span class="pre">gs.init</span></code>.</p></li>
+<li><p>MuJoCo has a committed multi-GPU scaling benchmark. MJWarp per-rank placement
+is covered by <code class="docutils literal notranslate"><span class="pre">tests/base/backend/test_process_device.py</span></code> and off-policy
+runner/worker unit tests, but the repository has no MJWarp multi-GPU
+throughput or convergence benchmark.</p></li>
+</ul>
 </section>
 <section id="configuration-reference">
 <h2>Configuration reference<a class="headerlink" href="#configuration-reference" title="Link to this heading">¶</a></h2>
@@ -528,12 +557,12 @@ Every field can be overridden on the command line:</p>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">algo.num_envs</span></code></p></td>
 <td><p>int</p></td>
 <td><p>4096</p></td>
-<td><p>Parallel collector environments</p></td>
+<td><p>Parallel collector environments per rank</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">algo.batch_size</span></code></p></td>
 <td><p>int</p></td>
 <td><p>8192</p></td>
-<td><p>Learner batch per update</p></td>
+<td><p>Learner batch per update per rank</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">algo.replay_buffer_n</span></code></p></td>
 <td><p>int</p></td>
@@ -543,7 +572,7 @@ Every field can be overridden on the command line:</p>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">algo.updates_per_step</span></code></p></td>
 <td><p>int</p></td>
 <td><p>4</p></td>
-<td><p>Learner updates per env step</p></td>
+<td><p>Learner updates per env step per rank</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">algo.learning_starts</span></code></p></td>
 <td><p>int</p></td>
@@ -553,7 +582,7 @@ Every field can be overridden on the command line:</p>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">algo.policy_frequency</span></code></p></td>
 <td><p>int</p></td>
 <td><p>4</p></td>
-<td><p>One actor/target update every N learner updates</p></td>
+<td><p>One actor/temperature update every N learner updates; the target critic updates every learner update by default</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">algo.max_iterations</span></code></p></td>
 <td><p>int</p></td>
@@ -568,7 +597,7 @@ Every field can be overridden on the command line:</p>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">algo.algo_params.use_compile</span></code></p></td>
 <td><p>bool</p></td>
 <td><p>true</p></td>
-<td><p>torch.compile on the learner update</p></td>
+<td><p>torch.compile on the learner update; NVIDIA CUDA always uses the validated compiled path, while <code class="docutils literal notranslate"><span class="pre">false</span></code> is an opt-out only on compatibility tiers</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">algo.seed</span></code></p></td>
 <td><p>int</p></td>
@@ -578,7 +607,7 @@ Every field can be overridden on the command line:</p>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.use_amp</span></code></p></td>
 <td><p>bool</p></td>
 <td><p>true</p></td>
-<td><p>bf16 autocast on the learner update path</p></td>
+<td><p>Enable device-supported AMP; the dtype and device gates are controlled by <code class="docutils literal notranslate"><span class="pre">algo.algo_params.amp_dtype</span></code></p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.log_interval</span></code></p></td>
 <td><p>int</p></td>
@@ -669,7 +698,7 @@ Every field can be overridden on the command line:</p>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">algo.algo_params.amp_dtype</span></code></p></td>
 <td><p>str</p></td>
 <td><p>auto</p></td>
-<td><p>AMP dtype under <code class="docutils literal notranslate"><span class="pre">training.use_amp</span></code></p></td>
+<td><p>AMP dtype: <code class="docutils literal notranslate"><span class="pre">auto</span></code> selects bf16 on CUDA; Apple MPS requires explicit <code class="docutils literal notranslate"><span class="pre">bf16</span></code> plus a runtime capability probe (auto disables AMP there). CUDA <code class="docutils literal notranslate"><span class="pre">fp16</span></code> uses GradScaler and is incompatible with the whole-cycle graph</p></td>
 </tr>
 </tbody>
 </table>
@@ -710,104 +739,109 @@ Every field can be overridden on the command line:</p>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.dp_gradient_wire_dtype</span></code></p></td>
 <td><p>str</p></td>
 <td><p>float32</p></td>
-<td><p>Gradient wire dtype for multi-GPU averaging; <code class="docutils literal notranslate"><span class="pre">bfloat16</span></code> compresses</p></td>
+<td><p>Multi-GPU gradient wire dtype; <code class="docutils literal notranslate"><span class="pre">bfloat16</span></code> compresses only FP32 groups with at least 1024 elements, restores FP32 before averaging, and changes precision independently of AMP</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.nan_guard.enabled</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.replay_storage_dtype</span></code></p></td>
+<td><p>str</p></td>
+<td><p>float16</p></td>
+<td><p>Device replay storage: <code class="docutils literal notranslate"><span class="pre">float16</span></code> quantizes obs/action/critic columns while keeping rewards/dones/truncated in FP32 and up-casting sampled batches to FP32; <code class="docutils literal notranslate"><span class="pre">float32</span></code> keeps the full-FP32 ring</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.nan_guard.enabled</span></code></p></td>
 <td><p>bool</p></td>
 <td><p>true</p></td>
 <td><p>Detect non-finite tensors and dump diagnostics</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.nan_guard.check_interval</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.nan_guard.check_interval</span></code></p></td>
 <td><p>int</p></td>
 <td><p>32</p></td>
 <td><p>Env steps between NaN checks</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">env.finite_validation_interval</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">env.finite_validation_interval</span></code></p></td>
 <td><p>int</p></td>
 <td><p>32</p></td>
 <td><p>Steps per batched finite-check poll cycle (env-owned validation strictness)</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.collector_tensor_device</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.collector_tensor_device</span></code></p></td>
 <td><p>str</p></td>
 <td><p>auto</p></td>
 <td><p>Device of collector-side tensors; <code class="docutils literal notranslate"><span class="pre">auto</span></code> follows the learner</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.env_steps_per_sync</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.env_steps_per_sync</span></code></p></td>
 <td><p>int</p></td>
 <td><p>1</p></td>
 <td><p>Env steps per collection sync</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.inference_slot_capacity</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.inference_slot_capacity</span></code></p></td>
 <td><p>int</p></td>
 <td><p>1</p></td>
 <td><p>In-flight learner-inference requests; 1 keeps inference serialized</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.collector_metrics_interval</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.collector_metrics_interval</span></code></p></td>
 <td><p>int</p></td>
 <td><p>32</p></td>
 <td><p>Collector steps between metric flushes</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.replay_ingress_depth</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.replay_ingress_depth</span></code></p></td>
 <td><p>int</p></td>
 <td><p>2</p></td>
 <td><p>Replay-ingress chunks allowed in flight</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.replay_ingress_slot_rows</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.replay_ingress_slot_rows</span></code></p></td>
 <td><p>int / null</p></td>
 <td><p>null</p></td>
 <td><p>Rows per ingress chunk; null = one chunk per collector vector</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.replay_prefetch_mode</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.replay_prefetch_mode</span></code></p></td>
 <td><p>str</p></td>
 <td><p>one_tick</p></td>
 <td><p>Replay prefetch strategy</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.trace_enabled</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.trace_enabled</span></code></p></td>
 <td><p>bool</p></td>
 <td><p>false</p></td>
 <td><p>Chrome-trace profiling of the off-policy runtime</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.trace_output_dir</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.trace_output_dir</span></code></p></td>
 <td><p>str / null</p></td>
 <td><p>null</p></td>
 <td><p>Trace output directory</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.trace_thread_time</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.trace_thread_time</span></code></p></td>
 <td><p>bool</p></td>
 <td><p>false</p></td>
 <td><p>Include thread time in traces</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.trace_cuda_events</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.trace_cuda_events</span></code></p></td>
 <td><p>bool</p></td>
 <td><p>true</p></td>
 <td><p>Record CUDA events in traces</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.nvtx_profile_ranges</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.nvtx_profile_ranges</span></code></p></td>
 <td><p>bool</p></td>
 <td><p>false</p></td>
 <td><p>Emit NVTX ranges for external profilers</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.torch_threads.enabled</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.torch_threads.enabled</span></code></p></td>
 <td><p>bool</p></td>
 <td><p>true</p></td>
 <td><p>Pin torch CPU thread counts per process role</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.torch_threads.learner_num_threads</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.torch_threads.learner_num_threads</span></code></p></td>
 <td><p>int / str</p></td>
 <td><p>auto</p></td>
 <td><p>Learner intra-op threads; <code class="docutils literal notranslate"><span class="pre">auto</span></code> resolves from the host CPU count</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.torch_threads.collector_num_threads</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.torch_threads.collector_num_threads</span></code></p></td>
 <td><p>int / str</p></td>
 <td><p>auto</p></td>
 <td><p>Collector intra-op threads</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.dp_collector_cpu_ids</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.dp_collector_cpu_ids</span></code></p></td>
 <td><p>list / null</p></td>
 <td><p>null</p></td>
 <td><p>Explicit CPU ids per rank; null auto-partitions <code class="docutils literal notranslate"><span class="pre">cpu_count</span> <span class="pre">//</span> <span class="pre">world_size</span></code></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.logger</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.logger</span></code></p></td>
 <td><p>str</p></td>
 <td><p>tensorboard</p></td>
 <td><p>Scalar logging backend (<code class="docutils literal notranslate"><span class="pre">tensorboard</span></code> or <code class="docutils literal notranslate"><span class="pre">wandb</span></code>)</p></td>
@@ -894,7 +928,7 @@ YAML for the task you train (<code class="docutils literal notranslate"><span cl
 <li><a class="reference internal" href="#runtime-model">Runtime Model</a></li>
 <li><a class="reference internal" href="#quick-start">Quick Start</a></li>
 <li><a class="reference internal" href="#key-fields">Key Fields</a></li>
-<li><a class="reference internal" href="#single-node-multi-gpu-device-placement">Single-node multi-GPU device placement</a></li>
+<li><a class="reference internal" href="#single-node-multi-gpu-data-parallelism">Single-node multi-GPU data parallelism</a></li>
 <li><a class="reference internal" href="#configuration-reference">Configuration reference</a><ul>
 <li><a class="reference internal" href="#training-efficiency">Training efficiency</a></li>
 <li><a class="reference internal" href="#policy-performance">Policy performance</a></li>

@@ -261,9 +261,12 @@
 </li>
 <li class="toctree-l2 has-children"><a class="reference internal" href="../3-backends/0-index.html">仿真后端</a><input aria-label="Toggle navigation of 仿真后端" class="toctree-checkbox" id="toctree-checkbox-27" name="toctree-checkbox-27" role="switch" type="checkbox"/><label for="toctree-checkbox-27"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l3"><a class="reference internal" href="../3-backends/1-mujoco.html">MuJoCo 后端</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../3-backends/5-genesis.html">Genesis 后端</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../3-backends/7-newton.html">Newton 后端</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../3-backends/2-motrix.html">Motrix 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../3-backends/3-isaacgym.html">IsaacGym 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../3-backends/4-isaacsim.html">IsaacSim 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../3-backends/5-genesis.html">Genesis 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../3-backends/6-drake.html">Drake 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../3-backends/7-newton.html">Newton 后端</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../3-backends/8-superdex.html">SuperDex 后端</a></li>
 </ul>
 </li>
@@ -453,6 +456,12 @@
 <ul class="simple">
 <li><p><strong>Manager-Based（Compatible）任务</strong>：reset / interval 随机化通过 owner YAML 中的 Hydra <code class="docutils literal notranslate"><span class="pre">events:</span></code> manager term 声明；reset 生命周期的 event 在 reset 时采样，interval 生命周期的 event 在 step 之间施加扰动。例如 <code class="docutils literal notranslate"><span class="pre">src/unilab/conf/ppo/task/go2_joystick_flat/base.yaml</span></code> 的 <code class="docutils literal notranslate"><span class="pre">events:</span></code> 段。</p></li>
 </ul>
+<p>Manager-Based 生命周期如下：</p>
+<ul class="simple">
+<li><p>construction 路径：固定 model/tool identity 在 backend 构造前附加到 <code class="docutils literal notranslate"><span class="pre">SceneCfg</span></code>。</p></li>
+<li><p>reset 路径：event term 在 <code class="docutils literal notranslate"><span class="pre">ResetStateTransaction</span></code> 中组合写入，经 backend 持有的 packed reset transaction（<code class="docutils literal notranslate"><span class="pre">SimBackend.bind_packed_reset()</span></code>）一次提交。</p></li>
+<li><p>interval 路径：event term 通过公开契约提交 backend 持有的 interval plan。</p></li>
+</ul>
 <p>这三条路径对应三个生命周期类别：</p>
 <ul class="simple">
 <li><p><strong>construction 生命周期 identity</strong>：固定 model/tool variant 及其 immutable env assignment，只在 backend construction/materialization 期间生效。</p></li>
@@ -463,77 +472,44 @@
 <h2>状态结论<a class="headerlink" href="#id2" title="Link to this heading">¶</a></h2>
 <ol class="arabic simple">
 <li><p>reset/interval 随机化由 owner YAML 中的 <code class="docutils literal notranslate"><span class="pre">events:</span></code> manager term 声明，并由 manager 生命周期统一执行。</p></li>
-<li><p>Manager-Based owner 通过 Hydra command/event term 声明 reset 行为。G1 motion reset 扰动归 device-resident <code class="docutils literal notranslate"><span class="pre">MotionCommandCfg</span></code> 所有，WBT 另加 <code class="docutils literal notranslate"><span class="pre">EventTermCfg</span></code> reset 与 interval term。</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">TensorResetRandomizationPayload</span></code>（torch-first 的 reset payload）表达 curated reset terms；backend 必须在对应的 host/device 平面上声明每个请求 term，并拥有其派生量重算义务。</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">MotrixBackend</span></code> 目前支持 <code class="docutils literal notranslate"><span class="pre">base_mass_delta</span></code>、<code class="docutils literal notranslate"><span class="pre">base_com_offset</span></code>、<code class="docutils literal notranslate"><span class="pre">kp</span></code>、<code class="docutils literal notranslate"><span class="pre">kd</span></code> 和 interval push；并且它要求在初始化期间所有模型 actuator 都是 position actuator。</p></li>
+<li><p>Manager-Based owner 通过 Hydra command/event term 声明 reset 行为。G1 motion reset 扰动归 device-resident <code class="docutils literal notranslate"><span class="pre">MotionCommandCfg</span></code> 所有，task owner 另加 <code class="docutils literal notranslate"><span class="pre">EventTermCfg</span></code> reset 与 interval term。</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">TensorResetRandomizationPayload</span></code>（torch-first 的 reset payload）表达 curated reset terms；backend 必须在统一能力集中声明每个请求 term，并拥有派生量与设备执行义务。</p></li>
+<li><p>backend 能力取决于实际模型和运行时 API。当前 Motrix 测试覆盖 <code class="docutils literal notranslate"><span class="pre">base_mass_delta</span></code>、<code class="docutils literal notranslate"><span class="pre">base_com_offset</span></code>、<code class="docutils literal notranslate"><span class="pre">gravity</span></code>、<code class="docutils literal notranslate"><span class="pre">kp</span></code>、<code class="docutils literal notranslate"><span class="pre">kd</span></code> 和 interval push；kp/kd 增益覆盖还要求模型全部使用 position actuator。这不是所有 Motrix 能力的共同前提。</p></li>
 <li><p>固定 mesh/tool identity 由 <code class="docutils literal notranslate"><span class="pre">env.fixed_model_variants</span></code> 声明；reset-time geometry 字段仍位于 backend capability 声明之后，且不会改变该 identity。</p></li>
 </ol>
 </section>
-<section id="id3">
-<h2>统一性评估表<a class="headerlink" href="#id3" title="Link to this heading">¶</a></h2>
+<section id="owner">
+<h2>Owner 清单<a class="headerlink" href="#owner" title="Link to this heading">¶</a></h2>
+<p>任务名本身不能唯一确定 DR：共享 base owner 与 algo/backend 叶子配置可能不同。下表只描述指定 owner，不把它当作所有算法通用的矩阵。</p>
 <div class="table-wrapper colwidths-auto docutils container">
 <table class="docutils align-default">
 <thead>
-<tr class="row-odd"><th class="head"><p>Task</p></th>
-<th class="head"><p>声明路径</p></th>
-<th class="head"><p>结构化形式？</p></th>
-<th class="head"><p>reset 形式</p></th>
-<th class="head"><p>interval 形式</p></th>
-<th class="head"><p>Code</p></th>
+<tr class="row-odd"><th class="head"><p>Owner</p></th>
+<th class="head"><p>Reset/startup 随机化</p></th>
+<th class="head"><p>Interval 随机化</p></th>
+<th class="head"><p>证据</p></th>
 </tr>
 </thead>
 <tbody>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">Go2JoystickFlat</span></code></p></td>
-<td><p>Hydra <code class="docutils literal notranslate"><span class="pre">events:</span></code> term</p></td>
-<td><p>是：owner YAML 声明 reset event</p></td>
-<td><p>root-state reset + <code class="docutils literal notranslate"><span class="pre">pd_gains</span></code> kp/kd</p></td>
+<tr class="row-even"><td><p>Go2 共享 base</p></td>
+<td><p>root-state reset、command 采样，以及经 <code class="docutils literal notranslate"><span class="pre">pd_gains</span></code> 的 kp/kd</p></td>
 <td><p>无</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">src/unilab/conf/ppo/task/go2_joystick_flat/base.yaml</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">G1WalkFlat</span></code></p></td>
-<td><p>Hydra <code class="docutils literal notranslate"><span class="pre">events:</span></code> term</p></td>
-<td><p>是：Hydra <code class="docutils literal notranslate"><span class="pre">EventTermCfg</span></code> + Manager-Based reset term</p></td>
-<td><p>root-state reset + 经 <code class="docutils literal notranslate"><span class="pre">pd_gains</span></code> 的 kp/kd</p></td>
-<td><p>无</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">g1/manager_terms.py</span></code></p></td>
+<tr class="row-odd"><td><p>Go2 FlashSAC MuJoCo 叶子</p></td>
+<td><p>继承 base 项，并增加 base 质量、质心和零宽度 gravity 项</p></td>
+<td><p>每 15 s 一次线速度 push</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/unilab/conf/flashsac/task/go2_joystick_flat/mujoco.yaml</span></code></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">G1MotionTracking</span></code></p></td>
-<td><p>Hydra command term</p></td>
-<td><p>是：Hydra device-resident <code class="docutils literal notranslate"><span class="pre">MotionCommandCfg</span></code> + Manager-Based command reset</p></td>
-<td><p>motion frame、root pose/velocity 与 joint-position 采样</p></td>
+<tr class="row-even"><td><p>G1 walk 共享 base</p></td>
+<td><p>root-state reset、command 与 gait-phase 采样，以及经 <code class="docutils literal notranslate"><span class="pre">pd_gains</span></code> 的 kp/kd；PPO MJWarp 叶子禁用 <code class="docutils literal notranslate"><span class="pre">pd_gains</span></code></p></td>
 <td><p>无</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">motion_tracking/common/manager_terms.py</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/unilab/conf/ppo/task/g1_walk_flat/base.yaml</span></code>、<code class="docutils literal notranslate"><span class="pre">src/unilab/conf/ppo/task/g1_walk_flat/mjwarp.yaml</span></code></p></td>
 </tr>
-</tbody>
-</table>
-</div>
-</section>
-<section id="id4">
-<h2>各任务域随机化清单<a class="headerlink" href="#id4" title="Link to this heading">¶</a></h2>
-<div class="table-wrapper colwidths-auto docutils container">
-<table class="docutils align-default">
-<thead>
-<tr class="row-odd"><th class="head"><p>Task</p></th>
-<th class="head"><p>当前已实现的 reset 域随机化</p></th>
-<th class="head"><p>当前已实现的 interval 域随机化</p></th>
-<th class="head"><p>默认状态</p></th>
-</tr>
-</thead>
-<tbody>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">Go2JoystickFlat</span></code></p></td>
-<td><p>经 <code class="docutils literal notranslate"><span class="pre">reset_root_state_uniform</span></code> 的 base xy/yaw 与 base qvel；command 采样；经 <code class="docutils literal notranslate"><span class="pre">pd_gains</span></code> 的 kp/kd</p></td>
-<td><p>无</p></td>
-<td><p>event term 在 <code class="docutils literal notranslate"><span class="pre">src/unilab/conf/ppo/task/go2_joystick_flat/base.yaml</span></code> 中默认声明并启用</p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">G1WalkFlat</span></code></p></td>
-<td><p>经 <code class="docutils literal notranslate"><span class="pre">reset_root_state_uniform</span></code> 的 base xy/yaw 与 base qvel；带平面死区的 command 采样；<code class="docutils literal notranslate"><span class="pre">gait_phase</span></code> 采样；经 <code class="docutils literal notranslate"><span class="pre">pd_gains</span></code> 的 kp/kd 随机化</p></td>
-<td><p>无</p></td>
-<td><p>mujoco、genesis 与 motrix owner 默认启用 kp/kd；mjwarp owner 默认禁用</p></td>
-</tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">G1MotionTracking</span></code></p></td>
-<td><p>Motion-command frame 采样；root 位姿扰动 <code class="docutils literal notranslate"><span class="pre">x/y/z/roll/pitch/yaw</span></code>；root 速度扰动 <code class="docutils literal notranslate"><span class="pre">x/y/z/roll/pitch/yaw</span></code>；通过 public entity soft limit clip 的关节位置噪声；action-manager 状态 reset</p></td>
-<td><p>无</p></td>
-<td><p>base owner 中 <code class="docutils literal notranslate"><span class="pre">pose_range</span></code>、<code class="docutils literal notranslate"><span class="pre">velocity_range</span></code> 与 <code class="docutils literal notranslate"><span class="pre">joint_position_range</span></code> 默认有非零扰动</p></td>
+<tr class="row-odd"><td><p>G1 motion SAC/FlashSAC 共享 base</p></td>
+<td><p>motion-command 位姿/速度采样，以及质心、encoder bias、足部摩擦 event term</p></td>
+<td><p>六轴速度 push；Motrix 叶子禁用</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/unilab/conf/sac/task/g1_motion_tracking/base.yaml</span></code>、<code class="docutils literal notranslate"><span class="pre">src/unilab/conf/flashsac/task/g1_motion_tracking/base.yaml</span></code></p></td>
 </tr>
 </tbody>
 </table>
@@ -552,15 +528,17 @@ command/event term 拥有：</p>
 </section>
 <section id="reset-gravity">
 <h2>Reset gravity 用法<a class="headerlink" href="#reset-gravity" title="Link to this heading">¶</a></h2>
-<p><code class="docutils literal notranslate"><span class="pre">gravity</span></code> 是 reset 生命周期 DR：每次 reset 按选中环境采样完整的 MuJoCo gravity
+<p><code class="docutils literal notranslate"><span class="pre">gravity</span></code> 是 reset 生命周期 DR：每次 reset 按选中环境采样完整的三维 gravity
 向量 <code class="docutils literal notranslate"><span class="pre">(gx,</span> <span class="pre">gy,</span> <span class="pre">gz)</span></code>，并通过 <code class="docutils literal notranslate"><span class="pre">TensorResetRandomizationPayload.gravity</span></code> 提交。请通过调用
 <code class="docutils literal notranslate"><span class="pre">randomize_physics_scene_gravity</span></code> 的 reset <code class="docutils literal notranslate"><span class="pre">EventTermCfg</span></code> 配置；不支持的后端
 fail closed。建议从较小倾斜范围开始，避免早期训练任务不可学习。</p>
 </section>
 <section id="interval-push">
 <h2>Interval push 用法<a class="headerlink" href="#interval-push" title="Link to this heading">¶</a></h2>
-<p>Manager-Based 任务通过 <code class="docutils literal notranslate"><span class="pre">env.events.push_robot</span></code> term 配置周期推扰，使用
-<code class="docutils literal notranslate"><span class="pre">push_by_setting_velocity</span></code>，并按轴声明速度范围。</p>
+<p>Manager-Based 任务通过调用 <code class="docutils literal notranslate"><span class="pre">push_by_setting_velocity</span></code> 的 interval event term
+配置周期推扰，并按轴声明速度范围。G1 motion owner 将其命名为
+<code class="docutils literal notranslate"><span class="pre">env.events.push_robot</span></code>；Go2 FlashSAC MuJoCo owner 对同一操作使用
+<code class="docutils literal notranslate"><span class="pre">env.events.push_by_setting_velocity</span></code>。</p>
 </section>
 <section id="model-tool-variant">
 <h2>固定 Model/Tool Variant 边界<a class="headerlink" href="#model-tool-variant" title="Link to this heading">¶</a></h2>
@@ -574,17 +552,20 @@ fail closed。建议从较小倾斜范围开始，避免早期训练任务不可
 <span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">tool_b</span>
 <span class="w">        </span><span class="nt">source_model_file</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">tools/tool_b.xml</span>
 <span class="w">    </span><span class="c1"># 省略 explicit_variant_names 时使用确定性 round-robin assignment。</span>
+<span class="w">    </span><span class="c1"># 否则必须恰好提供 num_envs 项（本例假设有两个环境）。</span>
 <span class="w">    </span><span class="nt">explicit_variant_names</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">tool_a</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">tool_b</span><span class="p p-Indicator">]</span>
 </pre></div>
 </div>
 <p>Manager factory 会把它物化为形状 <code class="docutils literal notranslate"><span class="pre">(num_envs,)</span></code>、只读的 <code class="docutils literal notranslate"><span class="pre">int32</span></code> assignment；
-空 explicit list 选择 round-robin。Assignment 是
+空 explicit list 选择 round-robin。非空列表长度与 <code class="docutils literal notranslate"><span class="pre">num_envs</span></code> 不一致时会被拒绝。Assignment 是
 task identity：backend construction 后固定，reset event 不会重新采样。</p>
 <p>UniLab 不打开、解析或编译 <code class="docutils literal notranslate"><span class="pre">source_model_file</span></code>，也不持有 <code class="docutils literal notranslate"><span class="pre">MjSpec</span></code>、<code class="docutils literal notranslate"><span class="pre">MjModel</span></code>、
-mjbatch 或 Warp object。UniSim adapter 负责 source realization，并必须声明
-<code class="docutils literal notranslate"><span class="pre">supports_fixed_variants</span></code>。在该 contract 落地前，配置 fixed variants 的
-task 会在 env 构造前 fail closed。无法投影到统一 public
-state/action/sensor layout 的 heterogeneous variants 同样 fail closed。</p>
+mjbatch 或 Warp object。UniSim adapter 负责 source realization，并必须同时声明
+<code class="docutils literal notranslate"><span class="pre">supports_fixed_variants</span></code> 和该 plan 的 <code class="docutils literal notranslate"><span class="pre">same_layout</span></code> layout。不支持的 backend 或
+layout 会在 Manager-Based 环境构造前 fail closed；
+<code class="docutils literal notranslate"><span class="pre">tests/base/test_fixed_model_variants.py</span></code> 覆盖 plan 构造、layout 协商以及失败路径的
+资源清理。无法投影到统一 public state/action/sensor layout 的 heterogeneous
+variants 同样 fail closed。</p>
 <p>Reset-time model-field DR 保持在已选 identity 内。其 canonical 或 per-env
 基线来自 backend 声明的 <code class="docutils literal notranslate"><span class="pre">get_reset_term_default(term)</span></code> contract；Manager term
 不会重新编译场景，也不会把 canonical 基线套到每个工具上。只随机化模型表的一
@@ -594,8 +575,8 @@ state/action/sensor layout 的 heterogeneous variants 同样 fail closed。</p>
 <div class="toctree-wrapper compound">
 </div>
 </section>
-<section id="id5">
-<h2>相关任务<a class="headerlink" href="#id5" title="Link to this heading">¶</a></h2>
+<section id="id3">
+<h2>相关任务<a class="headerlink" href="#id3" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p><a class="reference internal" href="../4-tasks/2-motion_tracking.html"><span class="doc">G1 Motion Tracking</span></a>：开启 DR 前先确认 motion 资产和 replay。</p></li>
 </ul>
@@ -664,13 +645,12 @@ state/action/sensor layout 的 heterogeneous variants 同样 fail closed。</p>
             <ul>
 <li><a class="reference internal" href="#">域随机化</a><ul>
 <li><a class="reference internal" href="#id2">状态结论</a></li>
-<li><a class="reference internal" href="#id3">统一性评估表</a></li>
-<li><a class="reference internal" href="#id4">各任务域随机化清单</a></li>
+<li><a class="reference internal" href="#owner">Owner 清单</a></li>
 <li><a class="reference internal" href="#dr">当前 DR 的能力与边界</a></li>
 <li><a class="reference internal" href="#reset-gravity">Reset gravity 用法</a></li>
 <li><a class="reference internal" href="#interval-push">Interval push 用法</a></li>
 <li><a class="reference internal" href="#model-tool-variant">固定 Model/Tool Variant 边界</a></li>
-<li><a class="reference internal" href="#id5">相关任务</a></li>
+<li><a class="reference internal" href="#id3">相关任务</a></li>
 </ul>
 </li>
 </ul>

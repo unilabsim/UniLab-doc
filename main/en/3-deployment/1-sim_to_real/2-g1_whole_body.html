@@ -262,9 +262,12 @@
 </li>
 <li class="toctree-l2 has-children"><a class="reference internal" href="../../2-user_guide/3-backends/0-index.html">Simulation Backends</a><input aria-label="Toggle navigation of Simulation Backends" class="toctree-checkbox" id="toctree-checkbox-6" name="toctree-checkbox-6" role="switch" type="checkbox"/><label for="toctree-checkbox-6"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/1-mujoco.html">MuJoCo Backend</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/5-genesis.html">Genesis Backend</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/7-newton.html">Newton Backend</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/2-motrix.html">Motrix Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/3-isaacgym.html">IsaacGym Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/4-isaacsim.html">IsaacSim Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/5-genesis.html">Genesis Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/6-drake.html">Drake Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/7-newton.html">Newton Backend</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/8-superdex.html">SuperDex Backend</a></li>
 </ul>
 </li>
@@ -354,6 +357,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../4-developer_guide/6-agent_quick_reference.html">Agent Quick Reference</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../4-developer_guide/7-motion_assets.html">Motion Asset Migration (Hugging Face)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../4-developer_guide/8-tensor_runtime_production.html">Tensor Runtime Productionization</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../4-developer_guide/9-sim2sim_contract_status.html">Sim2Sim Contract Status</a></li>
 </ul>
 </li><li class="toctree-l1 has-children"><a class="reference internal" href="../../5-reference/0-index.html">Reference</a><input aria-label="Toggle navigation of Reference" class="toctree-checkbox" id="toctree-checkbox-19" name="toctree-checkbox-19" role="switch" type="checkbox"/><label for="toctree-checkbox-19"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="../../5-reference/1-api/0-index.html">API Reference</a></li>
@@ -480,22 +484,17 @@ owner that produced the checkpoint:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>run<span class="w"> </span><span class="nb">eval</span><span class="w"> </span>--algo<span class="w"> </span>ppo<span class="w"> </span>--task<span class="w"> </span>g1_motion_tracking<span class="w"> </span>--sim<span class="w"> </span>mujoco<span class="w"> </span>--load-run<span class="w"> </span>-1
 </pre></div>
 </div>
-<p>Every field your hardware loop needs is declared in that owner’s YAML. Widths
-differ per owner:</p>
-<div class="warning admonition">
-<p class="admonition-title">Read the width off the composed config, not off this table</p>
-<p>Actor obs width is the sum of <code class="docutils literal notranslate"><span class="pre">dim</span> <span class="pre">*</span> <span class="pre">history_length</span></code> over the terms declared
-under <code class="docutils literal notranslate"><span class="pre">env.observations.actor.terms</span></code>, plus the motion command. A term set to
-<code class="docutils literal notranslate"><span class="pre">null</span></code> is dropped. If the ONNX input width disagrees with what your hardware
-loop assembles, that is a contract bug, not a hardware tuning problem.</p>
-</div>
+<p>The current 29-DoF G1 motion-tracking owners have a 160-dimensional actor
+input. Read the width from the composed config and ONNX graph rather than
+treating this number as a permanent constant. For a flat group, each term
+contributes its current dimension, multiplied by <code class="docutils literal notranslate"><span class="pre">history_length</span></code> only when
+flattened history is configured; a term set to <code class="docutils literal notranslate"><span class="pre">null</span></code> is dropped. The current
+G1 motion owners declare no observation history.</p>
 </section>
 <section id="observation-contract">
 <h2>2. Observation contract<a class="headerlink" href="#observation-contract" title="Link to this heading">¶</a></h2>
-<p>Term order and per-term history come from your own owner’s
-<code class="docutils literal notranslate"><span class="pre">env.observations.actor.terms</span></code>. Terms carrying a <code class="docutils literal notranslate"><span class="pre">history_length</span></code> are
-flattened <strong>oldest-first</strong> within the term, and terms are concatenated in
-declaration order:</p>
+<p>For the retained owners, <code class="docutils literal notranslate"><span class="pre">env.policy_observation_group</span></code> is <code class="docutils literal notranslate"><span class="pre">actor</span></code>, and
+<code class="docutils literal notranslate"><span class="pre">env.observations.actor.terms</span></code> declares this order:</p>
 <div class="table-wrapper colwidths-given docutils container">
 <table class="docutils align-default">
 <colgroup>
@@ -510,89 +509,112 @@ declaration order:</p>
 </tr>
 </thead>
 <tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">command</span></code></p></td>
+<td><p>58</p></td>
+<td><p>current reference joint positions (29, rad), then velocities (29, rad/s)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">motion_anchor_pos_b</span></code></p></td>
+<td><p>3</p></td>
+<td><p>motion-anchor relative position term, m</p></td>
+</tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">motion_anchor_ori_b</span></code></p></td>
 <td><p>6</p></td>
-<td><p>anchor orientation term from the reference and robot torso frames</p></td>
+<td><p>six-component relative orientation of the motion anchor</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">base_ang_vel</span></code></p></td>
-<td><p>3 per history step</p></td>
-<td><p>IMU gyro (<code class="docutils literal notranslate"><span class="pre">params.sensor_name:</span> <span class="pre">pelvis_gyro</span></code>)</p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">base_lin_vel</span></code></p></td>
+<td><p>3</p></td>
+<td><p>pelvis-frame linear velocity estimate, m/s</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">joint_pos</span></code></p></td>
-<td><p>29 per history step</p></td>
-<td><p>measured joint position minus the <code class="docutils literal notranslate"><span class="pre">stand</span></code> keyframe joint angles</p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">base_ang_vel</span></code></p></td>
+<td><p>3</p></td>
+<td><p>IMU gyro (<code class="docutils literal notranslate"><span class="pre">params.sensor_name:</span> <span class="pre">torso_gyro</span></code>), rad/s</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">joint_vel</span></code></p></td>
-<td><p>29 per history step</p></td>
-<td><p>joint velocity term</p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">joint_pos</span></code></p></td>
+<td><p>29</p></td>
+<td><p>measured position relative to the scene default and <code class="docutils literal notranslate"><span class="pre">joint_default_bias</span></code>, rad; SAC/FlashSAC also add encoder bias</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">actions</span></code></p></td>
-<td><p>29 per history step</p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">joint_vel</span></code></p></td>
+<td><p>29</p></td>
+<td><p>measured joint velocity, rad/s</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">actions</span></code></p></td>
+<td><p>29</p></td>
 <td><p>previous raw actor output</p></td>
 </tr>
 </tbody>
 </table>
 </div>
-<p>The motion command contributes the reference joint position and velocity ahead
-of the observation terms when declared. Per-term oldest-first ordering is
-guaranteed by the <code class="docutils literal notranslate"><span class="pre">ObservationManager</span></code> per-term history buffers
-(<code class="docutils literal notranslate"><span class="pre">tests/managers/test_observation_buffers_noise.py</span></code>); mirror that ordering
-on hardware or the policy reads a permuted vector.</p>
+<p>These are single-frame terms in the current owners. If a custom owner adds
+per-term history, <code class="docutils literal notranslate"><span class="pre">ObservationManager</span></code> flattens each term <strong>oldest-first</strong> and
+concatenates terms in declaration order
+(<code class="docutils literal notranslate"><span class="pre">tests/managers/test_observation_buffers_noise.py</span></code>). Reproduce any scaling and
+history exactly; the critic-only body terms are not actor inputs.</p>
 </section>
 <section id="actuator-interface">
 <h2>3. Actuator interface<a class="headerlink" href="#actuator-interface" title="Link to this heading">¶</a></h2>
-<p>Map actor output as <code class="docutils literal notranslate"><span class="pre">action</span> <span class="pre">*</span> <span class="pre">scale</span> <span class="pre">+</span> <span class="pre">default_angles</span></code>, then clamp to the
-scene’s joint range before the target reaches the motor driver.</p>
+<p>The base mapping is <code class="docutils literal notranslate"><span class="pre">action</span> <span class="pre">*</span> <span class="pre">scale</span> <span class="pre">+</span> <span class="pre">default_joint_pos</span></code>. For
+<code class="docutils literal notranslate"><span class="pre">MotionJointPositionAction</span></code>, the applied target also adds the motion command’s
+<code class="docutils literal notranslate"><span class="pre">joint_default_bias</span></code> and subtracts encoder bias. Clamp the resulting target to
+validated joint limits in the deploy controller before it reaches the motor
+driver; UniLab does not perform that hardware-side clamp.</p>
 <ul class="simple">
-<li><p><code class="docutils literal notranslate"><span class="pre">scale</span></code> is <code class="docutils literal notranslate"><span class="pre">env.actions.joint_pos.scale</span></code>. It may be a <strong>scalar</strong> or a
-<strong>regex → value map</strong> resolved per actuator. Unitree’s deploy owners map
-joint-name patterns to distinct values.
-Reproduce the owner’s resolved per-actuator vector exactly — do not average a
-map, take one entry, or broadcast a scalar over a map owner.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">default_angles</span></code> follows from <code class="docutils literal notranslate"><span class="pre">use_default_offset:</span> <span class="pre">true</span></code>, i.e. the <code class="docutils literal notranslate"><span class="pre">stand</span></code>
-keyframe joint block of the owner’s scene.</p></li>
-<li><p>Joint limits and gains come from the same scene XML (<code class="docutils literal notranslate"><span class="pre">jnt_range</span></code>, position
-actuator <code class="docutils literal notranslate"><span class="pre">gainprm</span></code> / <code class="docutils literal notranslate"><span class="pre">biasprm</span></code>).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">scale</span></code> is <code class="docutils literal notranslate"><span class="pre">env.actions.joint_pos.scale</span></code>. Current PPO/APPO motion owners use
+<code class="docutils literal notranslate"><span class="pre">0.25</span></code>; current SAC/FlashSAC motion owners use <code class="docutils literal notranslate"><span class="pre">2.0</span></code>. Other action terms may
+use a regex → value map resolved per actuator, so always reproduce the
+selected owner’s resolved vector.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">default_joint_pos</span></code> comes from <code class="docutils literal notranslate"><span class="pre">use_default_offset:</span> <span class="pre">true</span></code> and the <code class="docutils literal notranslate"><span class="pre">stand</span></code>
+keyframe. Do not drop the motion/encoder bias terms when the selected owner
+uses them.</p></li>
+<li><p>Joint limits and nominal position-actuator <code class="docutils literal notranslate"><span class="pre">kp</span></code> / <code class="docutils literal notranslate"><span class="pre">kv</span></code> come from the composed
+scene, including its robot XML includes. An enabled <code class="docutils literal notranslate"><span class="pre">env.events.pd_gains</span></code>
+term can change gains at reset.</p></li>
 </ul>
-<p>Training applies the target directly with no smoothing. If hardware jitter
-forces you to add smoothing, verify the sim2sim impact first — every step of lag
-pushes observations out of the training distribution.</p>
+<p>Unless an action-delay setting is enabled, training applies the target directly
+with no smoothing. Adding deploy-only smoothing or filtering changes the
+closed-loop contract; reproduce it in simulation and revalidate before hardware
+use.</p>
 </section>
 <section id="reference-motion-sync">
 <h2>4. Reference motion sync<a class="headerlink" href="#reference-motion-sync" title="Link to this heading">¶</a></h2>
-<p>The phase variable lets the policy track an externally-supplied motion
-clip. On hardware you need a wall-clock → phase mapping that is:</p>
-<ul class="simple">
-<li><p><strong>Monotonic</strong> — no skipping back.</p></li>
-<li><p><strong>Restartable</strong> — survives a comms hiccup without producing a step
-discontinuity in <code class="docutils literal notranslate"><span class="pre">(sin</span> <span class="pre">φ,</span> <span class="pre">cos</span> <span class="pre">φ)</span></code>.</p></li>
-<li><p><strong>Bounded rate</strong> — clip dφ/dt to the value the policy was trained with
-(the motion loader records this; load <code class="docutils literal notranslate"><span class="pre">reference_motion.npz</span></code>).</p></li>
-</ul>
-<p>See <code class="docutils literal notranslate"><span class="pre">unilab.tasks.motion_tracking.common.motion_loader</span></code> for the sim-side
-loader you should mirror on hardware.</p>
+<p><code class="docutils literal notranslate"><span class="pre">MotionCommand</span></code> reads the NPZ selected by
+<code class="docutils literal notranslate"><span class="pre">env.commands.motion.params.motion_file</span></code> (currently
+<code class="docutils literal notranslate"><span class="pre">motions/g1/dance1_subject2_part.npz</span></code> for the retained owners).
+<code class="docutils literal notranslate"><span class="pre">unilab.tasks.motion_tracking.common.motion_loader</span></code> requires <code class="docutils literal notranslate"><span class="pre">fps</span></code>,
+<code class="docutils literal notranslate"><span class="pre">joint_pos</span></code>, <code class="docutils literal notranslate"><span class="pre">joint_vel</span></code>, and body trajectory arrays. The command advances a
+reference <strong>frame index</strong>, and its 58 values are that frame’s joint positions
+and velocities; there is no <code class="docutils literal notranslate"><span class="pre">(sin</span> <span class="pre">φ,</span> <span class="pre">cos</span> <span class="pre">φ)</span></code> motion-command input in this task.</p>
+<p>The current owners use <code class="docutils literal notranslate"><span class="pre">env.ctrl_dt:</span> <span class="pre">0.02</span></code> (20 ms, 50 Hz). A hardware runtime
+must reproduce the selected reference-frame sequence and anchor observations
+at the trained control timing. UniLab does not provide a deploy-side wall-clock
+synchronizer, communications-recovery policy, or half-rate motion mapping;
+those require a deploy-specific implementation and simulation revalidation.</p>
 </section>
 <section id="safety-layer">
 <h2>5. Safety layer<a class="headerlink" href="#safety-layer" title="Link to this heading">¶</a></h2>
-<p>Hardware-side: see <a class="reference internal" href="7-safety_layers.html"><span class="doc">Hardware Safety Layers</span></a> for the standard structure. The G1
+<p>Hardware-side: see <a class="reference internal" href="7-safety_layers.html"><span class="doc">Hardware Safety Layers</span></a> for the recommended checklist. The G1
 specifics:</p>
 <ul class="simple">
 <li><p>Reject non-finite actions and shape mismatches before applying the action
 scale.</p></li>
-<li><p>Clamp generated targets with the joint range from the owner’s scene XML.</p></li>
+<li><p>Clamp generated targets to validated limits derived from the composed scene
+and the robot’s hardware constraints.</p></li>
 <li><p>Keep watchdog, pose monitor, and operator-stop thresholds in the deploy
 controller and test them independently of the policy.</p></li>
 </ul>
 </section>
 <section id="closed-loop-bring-up-sequence">
 <h2>6. Closed-loop bring-up sequence<a class="headerlink" href="#closed-loop-bring-up-sequence" title="Link to this heading">¶</a></h2>
+<p>The following is a suggested deploy-side sequence, not a hardware-validated
+UniLab safety procedure:</p>
 <ol class="arabic simple">
-<li><p><strong>Stand-on-stand</strong>. Robot held by a gantry. Policy runs but actuators are
-torque-disabled. Confirm observation pipeline.</p></li>
-<li><p><strong>Torque-enable, hand-held</strong>. Operator catches the robot. Policy
-commands actuators. Confirm action mapping.</p></li>
-<li><p><strong>Gantry-supported gait</strong>. Track motion at half time-rate (dφ/dt halved).</p></li>
-<li><p><strong>Free-stand</strong>. Full rate, then remove gantry.</p></li>
+<li><p><strong>Observation-only, supported robot</strong>. Policy runs but actuators are
+torque-disabled. Confirm the observation pipeline.</p></li>
+<li><p><strong>Torque-enable with physical support</strong>. Apply commands only within the
+robot/controller operating limits and confirm action mapping.</p></li>
+<li><p><strong>Supported closed-loop motion</strong>. Keep the reference-frame timing consistent
+with training.</p></li>
+<li><p><strong>Reduce support only after independent safety checks pass</strong>. Stay within
+the validated operating envelope.</p></li>
 </ol>
 <p>Do not skip the observation-only stage: it is where axis-order, joint-order,
 and <code class="docutils literal notranslate"><span class="pre">actions</span></code> wiring mistakes are easiest to catch.</p>

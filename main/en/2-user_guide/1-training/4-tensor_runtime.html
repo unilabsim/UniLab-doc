@@ -262,9 +262,12 @@
 </li>
 <li class="toctree-l2 has-children"><a class="reference internal" href="../3-backends/0-index.html">Simulation Backends</a><input aria-label="Toggle navigation of Simulation Backends" class="toctree-checkbox" id="toctree-checkbox-6" name="toctree-checkbox-6" role="switch" type="checkbox"/><label for="toctree-checkbox-6"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l3"><a class="reference internal" href="../3-backends/1-mujoco.html">MuJoCo Backend</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../3-backends/5-genesis.html">Genesis Backend</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../3-backends/7-newton.html">Newton Backend</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../3-backends/2-motrix.html">Motrix Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../3-backends/3-isaacgym.html">IsaacGym Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../3-backends/4-isaacsim.html">IsaacSim Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../3-backends/5-genesis.html">Genesis Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../3-backends/6-drake.html">Drake Backend</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../3-backends/7-newton.html">Newton Backend</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../3-backends/8-superdex.html">SuperDex Backend</a></li>
 </ul>
 </li>
@@ -354,6 +357,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../4-developer_guide/6-agent_quick_reference.html">Agent Quick Reference</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../4-developer_guide/7-motion_assets.html">Motion Asset Migration (Hugging Face)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../4-developer_guide/8-tensor_runtime_production.html">Tensor Runtime Productionization</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../4-developer_guide/9-sim2sim_contract_status.html">Sim2Sim Contract Status</a></li>
 </ul>
 </li><li class="toctree-l1 has-children"><a class="reference internal" href="../../5-reference/0-index.html">Reference</a><input aria-label="Toggle navigation of Reference" class="toctree-checkbox" id="toctree-checkbox-19" name="toctree-checkbox-19" role="switch" type="checkbox"/><label for="toctree-checkbox-19"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="../../5-reference/1-api/0-index.html">API Reference</a></li>
@@ -453,15 +457,16 @@ before probing the environment or constructing a learner. The owner YAML values
 are collected into one bounded <code class="docutils literal notranslate"><span class="pre">RuntimeSettings</span></code> object and passed to the
 off-policy runner. Invalid values, unsupported bounds, and impossible memory
 combinations therefore fail before collector or learner processes are launched.</p>
-<p>This contract covers the scoped single-GPU off-policy runtime. It is not an
-autotuner and does not add multi-GPU scaling.</p>
-<section id="owner-defaults-and-bounds">
-<h2>Owner defaults and bounds<a class="headerlink" href="#owner-defaults-and-bounds" title="Link to this heading">¶</a></h2>
+<p>These bounded settings are resolved per rank. The scoped memory-budget and
+production evidence is single-GPU; SAC/FlashSAC data-parallel placement is
+documented on the algorithm pages.</p>
+<section id="resolver-defaults-and-bounds">
+<h2>Resolver defaults and bounds<a class="headerlink" href="#resolver-defaults-and-bounds" title="Link to this heading">¶</a></h2>
 <div class="table-wrapper colwidths-auto docutils container">
 <table class="docutils align-default">
 <thead>
 <tr class="row-odd"><th class="head"><p>Setting</p></th>
-<th class="head text-right"><p>Default</p></th>
+<th class="head text-right"><p>Default when omitted</p></th>
 <th class="head"><p>Valid range or constraint</p></th>
 </tr>
 </thead>
@@ -484,7 +489,7 @@ autotuner and does not add multi-GPU scaling.</p>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training.cuda_process_sharing</span></code></p></td>
 <td class="text-right"><p><code class="docutils literal notranslate"><span class="pre">null</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">null</span></code> or explicit <code class="docutils literal notranslate"><span class="pre">mps</span></code> for single-rank device-resident CUDA backends (<code class="docutils literal notranslate"><span class="pre">mjwarp</span></code>, <code class="docutils literal notranslate"><span class="pre">mtxwarp</span></code>)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">null</span></code> or explicit per-rank <code class="docutils literal notranslate"><span class="pre">mps</span></code> for device-resident CUDA backends (<code class="docutils literal notranslate"><span class="pre">mjwarp</span></code>, <code class="docutils literal notranslate"><span class="pre">mtxwarp</span></code>)</p></td>
 </tr>
 <tr class="row-odd"><td><p>Learner rows per synchronization</p></td>
 <td class="text-right"><p><code class="docutils literal notranslate"><span class="pre">algo.batch_size</span> <span class="pre">*</span> <span class="pre">algo.updates_per_step</span></code></p></td>
@@ -496,9 +501,10 @@ autotuner and does not add multi-GPU scaling.</p>
 <p>Values other than <code class="docutils literal notranslate"><span class="pre">training.cuda_process_sharing</span></code> must be exact positive
 integers. Booleans, strings, floating-point numbers, zero, and negative values
 fail closed. <code class="docutils literal notranslate"><span class="pre">training.cuda_process_sharing</span></code> accepts only <code class="docutils literal notranslate"><span class="pre">null</span></code> or the explicit
-string <code class="docutils literal notranslate"><span class="pre">mps</span></code>. The G1 Motion Tracking / MJWarp owner intentionally overrides only
-<code class="docutils literal notranslate"><span class="pre">collector_metrics_interval</span></code> to <code class="docutils literal notranslate"><span class="pre">100</span></code>; all other tensor-runtime defaults remain
-as listed above.</p>
+string <code class="docutils literal notranslate"><span class="pre">mps</span></code>. The checked-in SAC and FlashSAC owner configs set
+<code class="docutils literal notranslate"><span class="pre">collector_metrics_interval:</span> <span class="pre">32</span></code>, overriding the resolver fallback of <code class="docutils literal notranslate"><span class="pre">1</span></code>; the
+G1 Motion Tracking / MJWarp owner sets it to <code class="docutils literal notranslate"><span class="pre">100</span></code>. The other resolver defaults
+remain as listed above.</p>
 </section>
 <section id="device-semantics-and-resolution">
 <h2>Device semantics and resolution<a class="headerlink" href="#device-semantics-and-resolution" title="Link to this heading">¶</a></h2>
@@ -639,7 +645,9 @@ for the resolved tensor-runtime knobs.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">tensor_memory_budget</span></code> records the combined CUDA inference, replay storage,
 replay ingress, learner batch, and workspace budget calculation.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">cuda_process_sharing</span></code> records validated execution-sharing evidence when the
-owner explicitly requests <code class="docutils literal notranslate"><span class="pre">mps</span></code>; it is absent for the default <code class="docutils literal notranslate"><span class="pre">null</span></code> mode.</p></li>
+owner explicitly requests <code class="docutils literal notranslate"><span class="pre">mps</span></code>. The default <code class="docutils literal notranslate"><span class="pre">null</span></code> mode still records
+best-effort ambient host state, including any transparent environment-level
+daemon; see <a class="reference internal" href="7-tensor_runtime_production.html"><span class="doc">Tensor Runtime Production Guide</span></a>.</p></li>
 </ul>
 <p>The manifest is written before spawn when a budget decision is made. If an
 unsafe combination is rejected, the error identifies the offending setting and
@@ -709,7 +717,7 @@ reproduction, artifacts, and troubleshooting, see
           <div class="toc-tree">
             <ul>
 <li><a class="reference internal" href="#">Tensor runtime</a><ul>
-<li><a class="reference internal" href="#owner-defaults-and-bounds">Owner defaults and bounds</a></li>
+<li><a class="reference internal" href="#resolver-defaults-and-bounds">Resolver defaults and bounds</a></li>
 <li><a class="reference internal" href="#device-semantics-and-resolution">Device semantics and resolution</a></li>
 <li><a class="reference internal" href="#replay-ingress-tradeoffs">Replay ingress tradeoffs</a></li>
 <li><a class="reference internal" href="#random-number-generation">Random number generation</a></li>

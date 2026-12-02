@@ -261,9 +261,12 @@
 </li>
 <li class="toctree-l2 has-children"><a class="reference internal" href="../../2-user_guide/3-backends/0-index.html">仿真后端</a><input aria-label="Toggle navigation of 仿真后端" class="toctree-checkbox" id="toctree-checkbox-27" name="toctree-checkbox-27" role="switch" type="checkbox"/><label for="toctree-checkbox-27"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/1-mujoco.html">MuJoCo 后端</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/5-genesis.html">Genesis 后端</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/7-newton.html">Newton 后端</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/2-motrix.html">Motrix 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/3-isaacgym.html">IsaacGym 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/4-isaacsim.html">IsaacSim 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/5-genesis.html">Genesis 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/6-drake.html">Drake 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/7-newton.html">Newton 后端</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/8-superdex.html">SuperDex 后端</a></li>
 </ul>
 </li>
@@ -452,27 +455,35 @@
 <a class="reference internal" href="../../../adr/ADR-0002-backend-capability-boundary-for-play-and-snapshot.html"><span class="doc">ADR-0002 Backend Capability Boundary For Play And Snapshot</span></a>。</p>
 <section id="id1">
 <h2>当前后端形态<a class="headerlink" href="#id1" title="Link to this heading">¶</a></h2>
-<p>仓库目前在两个重要位置识别 <code class="docutils literal notranslate"><span class="pre">mujoco</span></code> 与 <code class="docutils literal notranslate"><span class="pre">motrix</span></code>：</p>
-<ul class="simple">
-<li><p><code class="docutils literal notranslate"><span class="pre">src/unilab/base/registry.py</span></code> 中的 <code class="docutils literal notranslate"><span class="pre">registry.register_env(...)</span></code></p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">src/unilab/base/backend_factory.py</span></code> 中的 <code class="docutils literal notranslate"><span class="pre">create_backend(...)</span></code></p></li>
-</ul>
-<p>因此，引入第三个后端是一项架构变更，而不仅仅是新增一个包。</p>
+<p>具体 adapter 及其公共契约位于 <code class="docutils literal notranslate"><span class="pre">unisim-core</span></code>。UniLab 的
+<code class="docutils literal notranslate"><span class="pre">create_backend(...)</span></code> 解析托管资产并转换 owner 选项，然后把构造委派给
+<code class="docutils literal notranslate"><span class="pre">unisim.create_backend(...)</span></code>。任务注册和顶层 CLI 接受的后端名称分别在
+<code class="docutils literal notranslate"><span class="pre">_SUPPORTED_SIM_BACKENDS</span></code>（<code class="docutils literal notranslate"><span class="pre">src/unilab/base/registry.py</span></code>）与
+<code class="docutils literal notranslate"><span class="pre">SUPPORTED_SIMS</span></code>（<code class="docutils literal notranslate"><span class="pre">src/unilab/cli.py</span></code>）中声明。</p>
+<p>因此，新增后端会跨越上游 adapter 契约以及 UniLab 的 registry、config、依赖和
+设备路由 owner，而不只是新增一个任务包。</p>
 </section>
 <section id="id2">
 <h2>实现清单<a class="headerlink" href="#id2" title="Link to this heading">¶</a></h2>
 <ol class="arabic simple">
-<li><p>在 <code class="docutils literal notranslate"><span class="pre">unisim.backend&lt;backend&gt;/</span></code> 下实现一个 <code class="docutils literal notranslate"><span class="pre">SimBackend</span></code> 子类。</p></li>
-<li><p>把后端构造逻辑加入 <code class="docutils literal notranslate"><span class="pre">create_backend(...)</span></code>。</p></li>
-<li><p>如果新后端应当被 <code class="docutils literal notranslate"><span class="pre">&#64;registry.env(...,</span> <span class="pre">sim_backend=...)</span></code> 接受，
-则更新 registry 校验逻辑。</p></li>
-<li><p>通过 <code class="docutils literal notranslate"><span class="pre">SimBackend</span></code> 方法、<code class="docutils literal notranslate"><span class="pre">PlayCapabilities</span></code>、域随机化能力方法，
-或新的显式抽象方法，暴露后端特定的可选能力。</p></li>
-<li><p>为受支持的 task/backend 组合添加任务 owner YAML。让面向用户的示例
-走 <code class="docutils literal notranslate"><span class="pre">--task</span> <span class="pre">&lt;task&gt;</span> <span class="pre">--sim</span> <span class="pre">&lt;backend&gt;</span></code>，不要依赖
-<code class="docutils literal notranslate"><span class="pre">training.sim_backend=&lt;backend&gt;</span></code> 作为 override。</p></li>
+<li><p>在 UniSim 的 <code class="docutils literal notranslate"><span class="pre">unisim.backend.&lt;backend&gt;/</span></code> 下实现 <code class="docutils literal notranslate"><span class="pre">SimBackend</span></code> 子类，并在
+上游添加 adapter 声明与惰性 factory 分派。</p></li>
+<li><p>把 UniLab 后端名称加入 registry 与 CLI allowlist。如果 UniLab 与 UniSim
+名称不同，在 <code class="docutils literal notranslate"><span class="pre">src/unilab/base/process_device.py</span></code> 中转换；只在现有 owner
+模块中添加必需的运行时依赖检查、owner 选项与设备路由。</p></li>
+<li><p>通过已声明的 <code class="docutils literal notranslate"><span class="pre">SimBackend</span></code> capability 表面暴露可选行为，按适用情况包括
+<code class="docutils literal notranslate"><span class="pre">get_tensor_capabilities()</span></code>、<code class="docutils literal notranslate"><span class="pre">get_dr_capabilities()</span></code>、
+<code class="docutils literal notranslate"><span class="pre">get_play_capabilities()</span></code> 与 <code class="docutils literal notranslate"><span class="pre">get_capabilities()</span></code>。env 消费新能力前先扩展
+公共接口；不得从 env 或训练代码探测后端私有方法。</p></li>
+<li><p>为每个受支持的 task/backend 组合注册 <code class="docutils literal notranslate"><span class="pre">make_manager_based_rl_env</span></code>，并添加
+对应的 owner YAML 叶子。面向用户的示例走
+<code class="docutils literal notranslate"><span class="pre">--task</span> <span class="pre">&lt;task&gt;</span> <span class="pre">--sim</span> <span class="pre">&lt;backend&gt;</span></code>，不要把
+<code class="docutils literal notranslate"><span class="pre">training.sim_backend=&lt;backend&gt;</span></code> 作为独立 override。</p></li>
 <li><p>把 XML、asset 与 model 检查保留在后端 init 或 materialization 代码中。
 热路径的 env 应当接收缓存好的 ID、数组或已声明的后端方法。</p></li>
+<li><p>改动已注册或已配置的支持范围后，运行
+<code class="docutils literal notranslate"><span class="pre">uv</span> <span class="pre">run</span> <span class="pre">scripts/generate_support_matrix.py</span> <span class="pre">--write</span></code> 重新生成支持矩阵；
+不要手改生成块。</p></li>
 </ol>
 </section>
 <section id="id3">
@@ -482,17 +493,20 @@
 <code class="docutils literal notranslate"><span class="pre">tests/base/test_backend_conformance.py</span></code>、
 <code class="docutils literal notranslate"><span class="pre">tests/base/test_sim_backend_smoke.py</span></code></p></li>
 <li><p>特性边界附近的后端特定行为测试，例如
-<code class="docutils literal notranslate"><span class="pre">tests/base/test_motrix_backend_options.py</span></code></p></li>
-<li><p>Task/backend config 组合：<code class="docutils literal notranslate"><span class="pre">tests/config/test_config_system.py</span></code></p></li>
+<code class="docutils literal notranslate"><span class="pre">tests/base/test_motrix_backend_options.py</span></code> 与
+<code class="docutils literal notranslate"><span class="pre">tests/base/backend/test_process_device.py</span></code></p></li>
+<li><p>CLI 运行时要求与命名：<code class="docutils literal notranslate"><span class="pre">tests/test_cli_runtime_requirements.py</span></code></p></li>
+<li><p>Task/backend config 组合与生成的支持数据：
+<code class="docutils literal notranslate"><span class="pre">tests/config/test_config_system.py</span></code>、<code class="docutils literal notranslate"><span class="pre">tests/scripts/test_support_matrix.py</span></code></p></li>
 </ul>
 </section>
 <section id="id4">
 <h2>仓库内证据<a class="headerlink" href="#id4" title="Link to this heading">¶</a></h2>
 <ul class="simple">
-<li><p>后端接口：<code class="docutils literal notranslate"><span class="pre">unisim.backend.base</span></code></p></li>
-<li><p>后端工厂：<code class="docutils literal notranslate"><span class="pre">src/unilab/base/backend_factory.py</span></code></p></li>
-<li><p>MuJoCo 后端包：<code class="docutils literal notranslate"><span class="pre">unisim.backend.mujoco</span></code></p></li>
-<li><p>Motrix 后端包：<code class="docutils literal notranslate"><span class="pre">unisim.backend.motrix</span></code></p></li>
+<li><p>后端接口与 adapter factory：<code class="docutils literal notranslate"><span class="pre">unisim.backend.base</span></code>、<code class="docutils literal notranslate"><span class="pre">unisim.create_backend</span></code></p></li>
+<li><p>UniLab 资产/选项 adapter：<code class="docutils literal notranslate"><span class="pre">src/unilab/base/backend_factory.py</span></code></p></li>
+<li><p>后端名称与设备映射：<code class="docutils literal notranslate"><span class="pre">src/unilab/base/process_device.py</span></code></p></li>
+<li><p>Registry 与 CLI allowlist：<code class="docutils literal notranslate"><span class="pre">src/unilab/base/registry.py</span></code>、<code class="docutils literal notranslate"><span class="pre">src/unilab/cli.py</span></code></p></li>
 </ul>
 </section>
 </section>

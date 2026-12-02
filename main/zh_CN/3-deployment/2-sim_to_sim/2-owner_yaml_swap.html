@@ -261,9 +261,12 @@
 </li>
 <li class="toctree-l2 has-children"><a class="reference internal" href="../../2-user_guide/3-backends/0-index.html">仿真后端</a><input aria-label="Toggle navigation of 仿真后端" class="toctree-checkbox" id="toctree-checkbox-27" name="toctree-checkbox-27" role="switch" type="checkbox"/><label for="toctree-checkbox-27"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/1-mujoco.html">MuJoCo 后端</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/5-genesis.html">Genesis 后端</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/7-newton.html">Newton 后端</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/2-motrix.html">Motrix 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/3-isaacgym.html">IsaacGym 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/4-isaacsim.html">IsaacSim 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/5-genesis.html">Genesis 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/6-drake.html">Drake 后端</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/7-newton.html">Newton 后端</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../2-user_guide/3-backends/8-superdex.html">SuperDex 后端</a></li>
 </ul>
 </li>
@@ -448,59 +451,78 @@
 </script>
 <section class="tex2jax_ignore mathjax_ignore" id="yaml">
 <h1>为已有任务添加后端 YAML<a class="headerlink" href="#yaml" title="Link to this heading">¶</a></h1>
-<p>假设你有一个跑在 Motrix 上的任务，现在想让它也能跑在 MuJoCo 上。本页
-就是操作配方。</p>
+<p>当任务已经有 canonical owner 契约、需要新增另一个后端时，使用本流程。共享契约放在
+<code class="docutils literal notranslate"><span class="pre">base.yaml</span></code>；每个后端 leaf 只拥有后端身份、调参、渲染/设备放置以及显式能力适配。</p>
 <section id="id1">
 <h2>不应该做的事<a class="headerlink" href="#id1" title="Link to this heading">¶</a></h2>
 <ul class="simple">
-<li><p>在 Python 中添加后端分支。后端特有的行为属于后端适配层和 owner YAML，
-绝不能写进 env 代码。这是
-<a class="reference internal" href="../../4-developer_guide/2-contracts/2-backend_contract.html"><span class="doc">Backend 能力契约</span></a> 的铁律。</p></li>
-<li><p>把 <code class="docutils literal notranslate"><span class="pre">training.sim_backend</span></code> 当作 override 来设置。该字段是 owner YAML 的
-<strong>身份回显（identity echo）</strong>，不是切换开关。</p></li>
+<li><p>不要在环境或训练代码中按后端名称分支。所需行为必须通过 <code class="docutils literal notranslate"><span class="pre">SimBackend</span></code> 暴露，并通过其
+capability 协商。参见
+<a class="reference internal" href="../../4-developer_guide/2-contracts/2-backend_contract.html"><span class="doc">Backend 能力契约</span></a>。</p></li>
+<li><p>不要把 <code class="docutils literal notranslate"><span class="pre">training.sim_backend</span></code> 当作独立的 CLI override。它在后端 leaf 内是身份声明，
+公共选择器是 <code class="docutils literal notranslate"><span class="pre">--sim</span></code>。</p></li>
+<li><p>不要让一个后端 leaf 继承另一个后端 leaf。跨后端继承会隐藏组合任务契约的变化。</p></li>
 </ul>
 </section>
-<section id="id2">
-<h2>应该做的事<a class="headerlink" href="#id2" title="Link to this heading">¶</a></h2>
-<ol class="arabic">
-<li><p>复制已有的 owner YAML：</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>cp<span class="w"> </span>src/unilab/conf/ppo/task/go2_joystick_flat/motrix.yaml<span class="w"> </span><span class="se">\</span>
-<span class="w">   </span>src/unilab/conf/ppo/task/go2_joystick_flat/mujoco.yaml
+<section id="owner">
+<h2>Owner 布局<a class="headerlink" href="#owner" title="Link to this heading">¶</a></h2>
+<p>对于 <code class="docutils literal notranslate"><span class="pre">src/unilab/conf/&lt;algo&gt;/task/&lt;task&gt;/</span></code>：</p>
+<ol class="arabic simple">
+<li><p>在 <code class="docutils literal notranslate"><span class="pre">base.yaml</span></code> 中保存完整的共享 scene、observation、action、command、reward、
+termination、canonical event 和共享训练预算。base 文件不是可训练 owner，不包含
+<code class="docutils literal notranslate"><span class="pre">training.sim_backend</span></code>。</p></li>
+<li><p>新增 <code class="docutils literal notranslate"><span class="pre">&lt;backend&gt;.yaml</span></code>，其 <code class="docutils literal notranslate"><span class="pre">defaults:</span></code> 只包含同目录 base 和 <code class="docutils literal notranslate"><span class="pre">_self_</span></code>。在 leaf 自身
+声明 <code class="docutils literal notranslate"><span class="pre">training.task_name</span></code> 与 <code class="docutils literal notranslate"><span class="pre">training.sim_backend</span></code>。</p></li>
+<li><p>leaf 只写真正的后端差异：timestep/solver/容量字段、渲染设置、算法调参，以及需要收窄
+或用 <code class="docutils literal notranslate"><span class="pre">null</span></code> 显式禁用的 event term。</p></li>
+</ol>
+<p>最小 leaf 的结构如下：</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># @package _global_</span>
+<span class="nt">defaults</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/task/go2_joystick_flat/base</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">_self_</span>
+
+<span class="nt">training</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">task_name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Go2JoystickFlat</span>
+<span class="w">  </span><span class="nt">sim_backend</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">motrix</span>
+
+<span class="c1"># 此处只添加后端拥有的调参或显式 event 适配。</span>
 </pre></div>
 </div>
-</li>
-<li><p>在新文件里，设置 <code class="docutils literal notranslate"><span class="pre">training.sim_backend:</span> <span class="pre">mujoco</span></code>。</p></li>
-<li><p>调整新后端所需的<strong>物理参数</strong>：</p>
+<p>不要为了让回放通过而复制另一个后端的 command range、reward weight 或 observation
+normalization。这些值定义任务行为，而不是渲染设置。组合规则及其测试见
+<a class="reference internal" href="../../../adr/ADR-0023-task-sim-owner-inherits-same-directory-base-only.html"><span class="doc">ADR-0023 Task Sim Owner Inherits Same-Directory Base Only</span></a>。</p>
+</section>
+<section id="id2">
+<h2>物理与能力审查<a class="headerlink" href="#id2" title="Link to this heading">¶</a></h2>
 <ul class="simple">
-<li><p>接触摩擦 / 阻尼 —— MuJoCo 对每个接触对使用 solver 参数；Motrix 使用材质
-属性（material props）。确保你位于
-<code class="docutils literal notranslate"><span class="pre">src/unilab/assets/robots/&lt;robot&gt;/</span></code> 下的任务资源文件声明了该后端所需的值。</p></li>
-<li><p>Solver 设置与 timestep —— 把它们放在拥有该行为的 owner YAML 或后端适配层中。</p></li>
+<li><p>显式检查 <code class="docutils literal notranslate"><span class="pre">env.sim_dt</span></code> 和 <code class="docutils literal notranslate"><span class="pre">env.ctrl_dt</span></code>，确认两者比值给出预期的控制 decimation。
+<code class="docutils literal notranslate"><span class="pre">env.motrix_max_iterations</span></code>、<code class="docutils literal notranslate"><span class="pre">env.genesis_integrator</span></code>、
+<code class="docutils literal notranslate"><span class="pre">env.genesis_solver_iterations</span></code>、<code class="docutils literal notranslate"><span class="pre">env.mjwarp_nconmax</span></code>、<code class="docutils literal notranslate"><span class="pre">env.mjwarp_njmax</span></code>
+等字段只用于拥有它们的后端。</p></li>
+<li><p>审查任务/机器人 XML 中的摩擦、接触 solver、传感器、执行器模型和 reset 默认值。共享
+MJCF 不表示导入后的物理行为一致。</p></li>
+<li><p>用 <code class="docutils literal notranslate"><span class="pre">get_dr_capabilities()</span></code> 检查每个请求的 DR term。如果目标后端无法实现，要么扩展公共
+backend contract，要么在目标 leaf 中显式禁用/收窄该 event 并记录训练差异。不支持的
+capability 不得静默变成 no-op。</p></li>
+<li><p>为新后端注册任务的通用 Manager-Based 工厂。缺少所需 capability 时，应在冷路径绑定阶段
+失败，不能探测 backend 私有对象。</p></li>
 </ul>
-</li>
-<li><p>重新核定任何依赖后端的 DR 范围。某些随机化在一个后端上有意义，但在另一个后端上
-是空操作（no-op）（例如摩擦阻尼系数）。</p></li>
-<li><p>验证该 env/backend 组合已经注册，并且可以通过 registry bootstrap 导入（参见
-<a class="reference internal" href="../../4-developer_guide/1-architecture/5-registry.html"><span class="doc">Registry Bootstrap</span></a>）。</p></li>
-</ol>
 </section>
 <section id="id3">
 <h2>验证闸门<a class="headerlink" href="#id3" title="Link to this heading">¶</a></h2>
-<p>在声称该后端受支持之前，你（至少）需要：</p>
-<ul class="simple">
-<li><p>一次达到与参考后端相同成功阈值的训练运行，<em>或者</em>一份说明它为何达不到的文档
-（例如能力缺口）。</p></li>
-<li><p>Reward 一致性检查：参见 <a class="reference internal" href="4-reward_parity.html"><span class="doc">跨后端的 Reward 一致性</span></a>。</p></li>
-<li><p>在 <code class="docutils literal notranslate"><span class="pre">tests/</span></code> 下新增一个测试：用新后端导入该 env，并无错误地运行
-<code class="docutils literal notranslate"><span class="pre">reset</span></code> + <code class="docutils literal notranslate"><span class="pre">step(10)</span></code>。</p></li>
-</ul>
-<div class="note admonition">
-<p class="admonition-title">证据等级</p>
-<p>验证之后，如果支持状态发生了变化，刷新生成的支持数据：</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>run<span class="w"> </span>scripts/generate_support_matrix.py<span class="w"> </span>--write
+<p>组合新 owner，在真实已注册后端上执行 reset，再进行多次张量 step。随后按
+<a class="reference internal" href="3-contact_and_friction_alignment.html"><span class="doc">在后端之间对齐接触与摩擦</span></a> 和 <a class="reference internal" href="4-reward_parity.html"><span class="doc">跨后端的 Reward 一致性</span></a> 比较名义接触和 reward
+分量。</p>
+<p>审计所有相关 owner 树，而不只是新文件：</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>run<span class="w"> </span>scripts/audit_sim2sim_contracts.py<span class="w"> </span>--trees<span class="w"> </span>ppo<span class="w"> </span>appo<span class="w"> </span>sac<span class="w"> </span>flashsac
 </pre></div>
 </div>
-<p>证据等级的定义参见 <a class="reference internal" href="../../../glossary.html"><span class="doc">UniLab Glossary</span></a>。</p>
+<p>审计只比较固定的后端对。<code class="docutils literal notranslate"><span class="pre">N/A</span></code> 表示没有可审计的后端对，不表示支持迁移；
+<code class="docutils literal notranslate"><span class="pre">TRANSFERABLE</span></code> 也只是策略契约结论。支持声明仍需要运行时和任务证据。支持状态变化时，
+刷新生成的支持数据：</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>run<span class="w"> </span>scripts/generate_support_matrix.py<span class="w"> </span>--write
+</pre></div>
 </div>
 </section>
 </section>
@@ -565,7 +587,8 @@
             <ul>
 <li><a class="reference internal" href="#">为已有任务添加后端 YAML</a><ul>
 <li><a class="reference internal" href="#id1">不应该做的事</a></li>
-<li><a class="reference internal" href="#id2">应该做的事</a></li>
+<li><a class="reference internal" href="#owner">Owner 布局</a></li>
+<li><a class="reference internal" href="#id2">物理与能力审查</a></li>
 <li><a class="reference internal" href="#id3">验证闸门</a></li>
 </ul>
 </li>
