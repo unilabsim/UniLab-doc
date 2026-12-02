@@ -581,6 +581,7 @@
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
+<span class="kn">import</span><span class="w"> </span><span class="nn">inspect</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">weakref</span>
@@ -632,6 +633,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">unisim.scene</span><span class="w"> </span><span class="kn">import</span> <span class="n">SceneCfg</span><span class="p">,</span> <span class="n">require_scene_composition_support</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">unisim.scene_compiler</span><span class="w"> </span><span class="kn">import</span> <span class="n">compile_portable_scene</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">unisim.scene_layout</span><span class="w"> </span><span class="kn">import</span> <span class="n">CompiledSceneLayout</span><span class="p">,</span> <span class="n">EntityLayout</span><span class="p">,</span> <span class="n">JointLayout</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">unisim.utils.math</span><span class="w"> </span><span class="kn">import</span> <span class="n">np_quat_apply</span>
 
 
 <span class="c1"># ``drake-uni`` availability globals. These are cheap import-time probes so callers</span>
@@ -742,6 +744,27 @@
 <span class="c1"># actuated joint slices behind those root coordinates.</span>
 <span class="n">ROOT_QPOS_DIM</span> <span class="o">=</span> <span class="mi">7</span>
 <span class="n">ROOT_QVEL_DIM</span> <span class="o">=</span> <span class="mi">6</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_runtime_supports_generalized_force</span><span class="p">(</span><span class="n">runtime</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Return whether ``step`` explicitly accepts a fourth generalized-force array.&quot;&quot;&quot;</span>
+    <span class="n">declared</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">runtime</span><span class="p">,</span> <span class="s2">&quot;supports_generalized_force_injection&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">declared</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="nb">bool</span><span class="p">(</span><span class="n">declared</span><span class="p">)</span>
+    <span class="n">step</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">runtime</span><span class="p">,</span> <span class="s2">&quot;step&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">callable</span><span class="p">(</span><span class="n">step</span><span class="p">):</span>
+        <span class="k">return</span> <span class="kc">False</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">signature</span> <span class="o">=</span> <span class="n">inspect</span><span class="o">.</span><span class="n">signature</span><span class="p">(</span><span class="n">step</span><span class="p">)</span>
+    <span class="k">except</span> <span class="p">(</span><span class="ne">TypeError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">):</span>
+        <span class="k">return</span> <span class="kc">False</span>
+    <span class="n">positional</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span>
+        <span class="n">parameter</span>
+        <span class="k">for</span> <span class="n">parameter</span> <span class="ow">in</span> <span class="n">signature</span><span class="o">.</span><span class="n">parameters</span><span class="o">.</span><span class="n">values</span><span class="p">()</span>
+        <span class="k">if</span> <span class="n">parameter</span><span class="o">.</span><span class="n">kind</span>
+        <span class="ow">in</span> <span class="p">(</span><span class="n">inspect</span><span class="o">.</span><span class="n">Parameter</span><span class="o">.</span><span class="n">POSITIONAL_ONLY</span><span class="p">,</span> <span class="n">inspect</span><span class="o">.</span><span class="n">Parameter</span><span class="o">.</span><span class="n">POSITIONAL_OR_KEYWORD</span><span class="p">)</span>
+    <span class="p">)</span>
+    <span class="k">return</span> <span class="nb">len</span><span class="p">(</span><span class="n">positional</span><span class="p">)</span> <span class="o">&gt;=</span> <span class="mi">4</span>
 
 
 <span class="c1"># Small helper types.</span>
@@ -942,6 +965,10 @@
                 <span class="n">composed</span><span class="o">.</span><span class="n">variant_plan</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
             <span class="p">)</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_scene_model_file</span> <span class="o">=</span> <span class="n">model_files</span><span class="p">[</span><span class="nb">int</span><span class="p">(</span><span class="n">assignment</span><span class="p">[</span><span class="mi">0</span><span class="p">])]</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_generalized_force_runtime_available</span> <span class="o">=</span> <span class="nb">all</span><span class="p">(</span>
+                <span class="n">_runtime_supports_generalized_force</span><span class="p">(</span><span class="n">group</span><span class="o">.</span><span class="n">runtime</span><span class="p">)</span>
+                <span class="k">for</span> <span class="n">group</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_runtime_groups</span>
+            <span class="p">)</span>
         <span class="k">except</span> <span class="ne">BaseException</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
             <span class="k">raise</span>
@@ -1023,6 +1050,30 @@
                 <span class="n">nv</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">model_info</span><span class="o">.</span><span class="n">nv</span><span class="p">),</span>
                 <span class="n">nu</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">model_info</span><span class="o">.</span><span class="n">nu</span><span class="p">),</span>
             <span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_persistent_joint_f</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span>
+                <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_num_envs</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_model</span><span class="o">.</span><span class="n">nv</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span>
+            <span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_floating_generalized_force_blocks</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span>
+                <span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">qpos_adr</span><span class="p">),</span> <span class="nb">int</span><span class="p">(</span><span class="n">qvel_adr</span><span class="p">))</span>
+                <span class="k">for</span> <span class="n">qpos_adr</span><span class="p">,</span> <span class="n">qvel_adr</span><span class="p">,</span> <span class="n">qpos_dim</span><span class="p">,</span> <span class="n">qvel_dim</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span>
+                    <span class="nb">getattr</span><span class="p">(</span><span class="n">model_info</span><span class="p">,</span> <span class="s2">&quot;joint_qpos_adr&quot;</span><span class="p">,</span> <span class="p">()),</span>
+                    <span class="nb">getattr</span><span class="p">(</span><span class="n">model_info</span><span class="p">,</span> <span class="s2">&quot;joint_qvel_adr&quot;</span><span class="p">,</span> <span class="p">()),</span>
+                    <span class="nb">getattr</span><span class="p">(</span><span class="n">model_info</span><span class="p">,</span> <span class="s2">&quot;joint_qpos_dim&quot;</span><span class="p">,</span> <span class="p">()),</span>
+                    <span class="nb">getattr</span><span class="p">(</span><span class="n">model_info</span><span class="p">,</span> <span class="s2">&quot;joint_qvel_dim&quot;</span><span class="p">,</span> <span class="p">()),</span>
+                    <span class="n">strict</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+                <span class="p">)</span>
+                <span class="k">if</span> <span class="nb">int</span><span class="p">(</span><span class="n">qpos_dim</span><span class="p">)</span> <span class="o">==</span> <span class="n">ROOT_QPOS_DIM</span> <span class="ow">and</span> <span class="nb">int</span><span class="p">(</span><span class="n">qvel_dim</span><span class="p">)</span> <span class="o">==</span> <span class="n">ROOT_QVEL_DIM</span>
+            <span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_generalized_force_supported_mask</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_model</span><span class="o">.</span><span class="n">nv</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">qvel_adr</span><span class="p">,</span> <span class="n">qpos_dim</span><span class="p">,</span> <span class="n">qvel_dim</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span>
+                <span class="nb">getattr</span><span class="p">(</span><span class="n">model_info</span><span class="p">,</span> <span class="s2">&quot;joint_qvel_adr&quot;</span><span class="p">,</span> <span class="p">()),</span>
+                <span class="nb">getattr</span><span class="p">(</span><span class="n">model_info</span><span class="p">,</span> <span class="s2">&quot;joint_qpos_dim&quot;</span><span class="p">,</span> <span class="p">()),</span>
+                <span class="nb">getattr</span><span class="p">(</span><span class="n">model_info</span><span class="p">,</span> <span class="s2">&quot;joint_qvel_dim&quot;</span><span class="p">,</span> <span class="p">()),</span>
+                <span class="n">strict</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+            <span class="p">):</span>
+                <span class="k">if</span> <span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">qpos_dim</span><span class="p">),</span> <span class="nb">int</span><span class="p">(</span><span class="n">qvel_dim</span><span class="p">))</span> <span class="ow">in</span> <span class="p">{(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="p">(</span><span class="n">ROOT_QPOS_DIM</span><span class="p">,</span> <span class="n">ROOT_QVEL_DIM</span><span class="p">)}:</span>
+                    <span class="n">start</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">qvel_adr</span><span class="p">)</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_generalized_force_supported_mask</span><span class="p">[</span><span class="n">start</span> <span class="p">:</span> <span class="n">start</span> <span class="o">+</span> <span class="nb">int</span><span class="p">(</span><span class="n">qvel_dim</span><span class="p">)]</span> <span class="o">=</span> <span class="kc">True</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_nthread</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_active_runtime</span><span class="p">(),</span> <span class="s2">&quot;nthread&quot;</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="n">nthread</span><span class="p">)))</span>
             <span class="c1"># Runtime state and raw sensor views are refreshed after reset/step.</span>
             <span class="n">initial_state</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_active_runtime</span><span class="p">()</span><span class="o">.</span><span class="n">physics_state</span><span class="p">(),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
@@ -1361,15 +1412,16 @@
         <span class="n">start</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
         <span class="k">try</span><span class="p">:</span>
             <span class="n">timing_totals</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
-            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_pre_step_control_fn</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">persistent_active</span> <span class="o">=</span> <span class="nb">bool</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_persistent_joint_f</span><span class="o">.</span><span class="n">any</span><span class="p">())</span>
+            <span class="k">if</span> <span class="n">persistent_active</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_require_generalized_force_runtime</span><span class="p">()</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_pre_step_control_fn</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">persistent_active</span><span class="p">:</span>
                 <span class="k">for</span> <span class="n">group</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_runtime_groups</span><span class="p">:</span>
                     <span class="n">public_ids</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">group</span><span class="o">.</span><span class="n">public_ids</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">intp</span><span class="p">)</span>
-                    <span class="n">runtime</span> <span class="o">=</span> <span class="n">group</span><span class="o">.</span><span class="n">runtime</span>
-                    <span class="n">native_ctrl</span> <span class="o">=</span> <span class="n">values</span><span class="p">[</span><span class="n">public_ids</span><span class="p">]</span>
-                    <span class="n">output</span> <span class="o">=</span> <span class="n">runtime</span><span class="o">.</span><span class="n">step</span><span class="p">(</span>
-                        <span class="n">native_ctrl</span><span class="p">,</span>
+                    <span class="n">output</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_step_runtime</span><span class="p">(</span>
+                        <span class="n">group</span><span class="p">,</span>
+                        <span class="n">values</span><span class="p">[</span><span class="n">public_ids</span><span class="p">],</span>
                         <span class="n">step_count</span><span class="p">,</span>
-                        <span class="bp">self</span><span class="o">.</span><span class="n">_pending_body_forces_or_none</span><span class="p">(</span><span class="n">group</span><span class="p">),</span>
                     <span class="p">)</span>
                     <span class="bp">self</span><span class="o">.</span><span class="n">_apply_runtime_output</span><span class="p">(</span><span class="n">group</span><span class="p">,</span> <span class="n">output</span><span class="p">)</span>
                     <span class="bp">self</span><span class="o">.</span><span class="n">_accumulate_timing</span><span class="p">(</span><span class="n">timing_totals</span><span class="p">,</span> <span class="n">output</span><span class="p">)</span>
@@ -1377,14 +1429,14 @@
                 <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">step_count</span><span class="p">):</span>
                     <span class="c1"># Convert one complete public control row before dispatching it</span>
                     <span class="c1"># to local runtimes so callback order cannot affect physics.</span>
-                    <span class="n">native_ctrl</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_apply_pre_step_control</span><span class="p">(</span><span class="n">values</span><span class="p">)</span>
+                    <span class="n">native_ctrl</span> <span class="o">=</span> <span class="p">(</span>
+                        <span class="n">values</span>
+                        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_pre_step_control_fn</span> <span class="ow">is</span> <span class="kc">None</span>
+                        <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">_apply_pre_step_control</span><span class="p">(</span><span class="n">values</span><span class="p">)</span>
+                    <span class="p">)</span>
                     <span class="k">for</span> <span class="n">group</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_runtime_groups</span><span class="p">:</span>
                         <span class="n">public_ids</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">group</span><span class="o">.</span><span class="n">public_ids</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">intp</span><span class="p">)</span>
-                        <span class="n">output</span> <span class="o">=</span> <span class="n">group</span><span class="o">.</span><span class="n">runtime</span><span class="o">.</span><span class="n">step</span><span class="p">(</span>
-                            <span class="n">native_ctrl</span><span class="p">[</span><span class="n">public_ids</span><span class="p">],</span>
-                            <span class="mi">1</span><span class="p">,</span>
-                            <span class="bp">self</span><span class="o">.</span><span class="n">_pending_body_forces_or_none</span><span class="p">(</span><span class="n">group</span><span class="p">),</span>
-                        <span class="p">)</span>
+                        <span class="n">output</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_step_runtime</span><span class="p">(</span><span class="n">group</span><span class="p">,</span> <span class="n">native_ctrl</span><span class="p">[</span><span class="n">public_ids</span><span class="p">],</span> <span class="mi">1</span><span class="p">)</span>
                         <span class="bp">self</span><span class="o">.</span><span class="n">_apply_runtime_output</span><span class="p">(</span><span class="n">group</span><span class="p">,</span> <span class="n">output</span><span class="p">)</span>
                         <span class="bp">self</span><span class="o">.</span><span class="n">_accumulate_timing</span><span class="p">(</span><span class="n">timing_totals</span><span class="p">,</span> <span class="n">output</span><span class="p">)</span>
         <span class="k">except</span> <span class="ne">BaseException</span><span class="p">:</span>
@@ -1887,6 +1939,46 @@
         <span class="k">return</span> <span class="n">result</span></div>
 
 
+<div class="viewcode-block" id="DrakeBackend.set_generalized_force_tensor">
+<a class="viewcode-back" href="../../../../api_reference/backend/_autosummary/unisim.backend.drake.backend.DrakeBackend.html#unisim.backend.drake.backend.DrakeBackend.set_generalized_force_tensor">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">set_generalized_force_tensor</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="o">*</span><span class="p">,</span>
+        <span class="n">joint_f</span><span class="p">:</span> <span class="n">Any</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">body_f</span><span class="p">:</span> <span class="n">Any</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Persist public-qvel generalized forces for a capable drake-uni runtime.&quot;&quot;&quot;</span>
+        <span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+
+        <span class="kn">from</span><span class="w"> </span><span class="nn">.tensor</span><span class="w"> </span><span class="kn">import</span> <span class="n">require_drake_tensor_runtime</span>
+
+        <span class="n">require_drake_tensor_runtime</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">body_f</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">NotImplementedError</span><span class="p">(</span><span class="s2">&quot;Drake generalized-force injection supports joint_f only&quot;</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">joint_f</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;Drake generalized-force injection requires joint_f&quot;</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_require_generalized_force_runtime</span><span class="p">()</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">joint_f</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="s2">&quot;Drake tensor joint_f must be a torch.Tensor&quot;</span><span class="p">)</span>
+        <span class="n">expected</span> <span class="o">=</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">num_envs</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="o">.</span><span class="n">nv</span><span class="p">)</span>
+        <span class="k">if</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">joint_f</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span> <span class="o">!=</span> <span class="n">expected</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Drake tensor joint_f must have shape </span><span class="si">{</span><span class="n">expected</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">joint_f</span><span class="o">.</span><span class="n">dtype</span> <span class="o">!=</span> <span class="n">torch</span><span class="o">.</span><span class="n">float32</span> <span class="ow">or</span> <span class="ow">not</span> <span class="nb">bool</span><span class="p">(</span><span class="n">joint_f</span><span class="o">.</span><span class="n">is_contiguous</span><span class="p">()):</span>
+            <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="s2">&quot;Drake tensor joint_f must be contiguous float32&quot;</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">joint_f</span><span class="o">.</span><span class="n">device</span><span class="o">.</span><span class="n">type</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">{</span><span class="s2">&quot;cpu&quot;</span><span class="p">,</span> <span class="s2">&quot;cuda&quot;</span><span class="p">}:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;Drake tensor joint_f device must be CPU or CUDA, got </span><span class="si">{</span><span class="n">joint_f</span><span class="o">.</span><span class="n">device</span><span class="si">}</span><span class="s2">&quot;</span>
+            <span class="p">)</span>
+        <span class="n">values</span> <span class="o">=</span> <span class="n">joint_f</span><span class="o">.</span><span class="n">detach</span><span class="p">()</span><span class="o">.</span><span class="n">cpu</span><span class="p">()</span><span class="o">.</span><span class="n">numpy</span><span class="p">()</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">values</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;Drake tensor joint_f must be finite&quot;</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">values</span><span class="p">[:,</span> <span class="o">~</span><span class="bp">self</span><span class="o">.</span><span class="n">_generalized_force_supported_mask</span><span class="p">]):</span>
+            <span class="k">raise</span> <span class="ne">NotImplementedError</span><span class="p">(</span>
+                <span class="s2">&quot;Drake joint_f supports only quaternion-floating and single-DoF joint columns&quot;</span>
+            <span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_persistent_joint_f</span><span class="p">[:]</span> <span class="o">=</span> <span class="n">values</span></div>
+
+
 <div class="viewcode-block" id="DrakeBackend.set_state_tensor">
 <a class="viewcode-back" href="../../../../api_reference/backend/_autosummary/unisim.backend.drake.backend.DrakeBackend.html#unisim.backend.drake.backend.DrakeBackend.set_state_tensor">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">set_state_tensor</span><span class="p">(</span>
@@ -2362,6 +2454,48 @@
                 <span class="n">values</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">group</span><span class="o">.</span><span class="n">public_ids</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">intp</span><span class="p">)]</span> <span class="o">=</span> <span class="n">group_values</span>
             <span class="n">public</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">values</span>
         <span class="k">return</span> <span class="n">cast</span><span class="p">(</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">],</span> <span class="n">public</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_require_generalized_force_runtime</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_generalized_force_runtime_available</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">NotImplementedError</span><span class="p">(</span>
+                <span class="s2">&quot;Drake joint_f injection requires a drake-uni runtime whose step accepts &quot;</span>
+                <span class="s2">&quot;a fourth generalized-force array; drake-uni 0.2.0 does not provide this &quot;</span>
+                <span class="s2">&quot;capability. Upgrade drake-uni or use a backend with joint_f support.&quot;</span>
+            <span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_step_runtime</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">group</span><span class="p">:</span> <span class="n">_DrakeRuntimeGroup</span><span class="p">,</span> <span class="n">ctrl</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">nsteps</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+        <span class="n">body_forces</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_pending_body_forces_or_none</span><span class="p">(</span><span class="n">group</span><span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_generalized_force_runtime_available</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">cast</span><span class="p">(</span>
+                <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
+                <span class="n">group</span><span class="o">.</span><span class="n">runtime</span><span class="o">.</span><span class="n">step</span><span class="p">(</span>
+                    <span class="n">ctrl</span><span class="p">,</span>
+                    <span class="n">nsteps</span><span class="p">,</span>
+                    <span class="n">body_forces</span><span class="p">,</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_persistent_joint_f_native</span><span class="p">(</span><span class="n">group</span><span class="p">),</span>
+                <span class="p">),</span>
+            <span class="p">)</span>
+        <span class="k">return</span> <span class="n">cast</span><span class="p">(</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">group</span><span class="o">.</span><span class="n">runtime</span><span class="o">.</span><span class="n">step</span><span class="p">(</span><span class="n">ctrl</span><span class="p">,</span> <span class="n">nsteps</span><span class="p">,</span> <span class="n">body_forces</span><span class="p">))</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_persistent_joint_f_native</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">group</span><span class="p">:</span> <span class="n">_DrakeRuntimeGroup</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
+        <span class="n">public_ids</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">group</span><span class="o">.</span><span class="n">public_ids</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">intp</span><span class="p">)</span>
+        <span class="n">public</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_persistent_joint_f</span><span class="p">[</span><span class="n">public_ids</span><span class="p">]</span>
+        <span class="n">native</span> <span class="o">=</span> <span class="n">public</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">public</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+            <span class="k">return</span> <span class="n">native</span>
+        <span class="n">qpos</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_state_qpos</span><span class="p">()[</span><span class="n">public_ids</span><span class="p">]</span>
+        <span class="k">for</span> <span class="n">qpos_adr</span><span class="p">,</span> <span class="n">qvel_adr</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_floating_generalized_force_blocks</span><span class="p">:</span>
+            <span class="n">quaternion</span> <span class="o">=</span> <span class="n">qpos</span><span class="p">[:,</span> <span class="n">qpos_adr</span> <span class="o">+</span> <span class="mi">3</span> <span class="p">:</span> <span class="n">qpos_adr</span> <span class="o">+</span> <span class="mi">7</span><span class="p">]</span>
+            <span class="n">native</span><span class="p">[:,</span> <span class="n">qvel_adr</span> <span class="p">:</span> <span class="n">qvel_adr</span> <span class="o">+</span> <span class="mi">3</span><span class="p">]</span> <span class="o">=</span> <span class="n">np_quat_apply</span><span class="p">(</span>
+                <span class="n">quaternion</span><span class="p">,</span>
+                <span class="n">public</span><span class="p">[:,</span> <span class="n">qvel_adr</span> <span class="o">+</span> <span class="mi">3</span> <span class="p">:</span> <span class="n">qvel_adr</span> <span class="o">+</span> <span class="mi">6</span><span class="p">],</span>
+            <span class="p">)</span>
+            <span class="n">native</span><span class="p">[:,</span> <span class="n">qvel_adr</span> <span class="o">+</span> <span class="mi">3</span> <span class="p">:</span> <span class="n">qvel_adr</span> <span class="o">+</span> <span class="mi">6</span><span class="p">]</span> <span class="o">=</span> <span class="n">public</span><span class="p">[</span>
+                <span class="p">:,</span> <span class="n">qvel_adr</span> <span class="p">:</span> <span class="n">qvel_adr</span> <span class="o">+</span> <span class="mi">3</span>
+            <span class="p">]</span>
+        <span class="k">return</span> <span class="n">native</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_pending_body_forces_or_none</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">group</span><span class="p">:</span> <span class="n">_DrakeRuntimeGroup</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">public_ids</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">group</span><span class="o">.</span><span class="n">public_ids</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">intp</span><span class="p">)</span>
