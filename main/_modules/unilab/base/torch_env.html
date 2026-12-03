@@ -584,6 +584,7 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">dataclasses</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span><span class="p">,</span> <span class="n">Mapping</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">contextlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">AbstractContextManager</span><span class="p">,</span> <span class="n">nullcontext</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">os</span><span class="w"> </span><span class="kn">import</span> <span class="n">PathLike</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Any</span><span class="p">,</span> <span class="n">Optional</span><span class="p">,</span> <span class="n">cast</span>
@@ -610,6 +611,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">unilab.base.base</span><span class="w"> </span><span class="kn">import</span> <span class="n">ABEnv</span><span class="p">,</span> <span class="n">EnvCfg</span><span class="p">,</span> <span class="n">EnvPlayCapabilities</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">unilab.base.cpu_runtime</span><span class="w"> </span><span class="kn">import</span> <span class="n">apply_cpu_confinement</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">unilab.base.phase_timer</span><span class="w"> </span><span class="kn">import</span> <span class="n">PhaseTimer</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">unilab.base.reset_diagnostics</span><span class="w"> </span><span class="kn">import</span> <span class="n">ResetDoneDiagnostics</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">unilab.base.reset_selection</span><span class="w"> </span><span class="kn">import</span> <span class="n">ResetSelection</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">unilab.base.scene</span><span class="w"> </span><span class="kn">import</span> <span class="n">SceneCfg</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">unilab.dtype_config</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_global_dtype</span>
@@ -675,6 +677,7 @@
     <span class="n">_masked_autoreset</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
     <span class="n">_persistent_step_buffers</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
     <span class="n">_autoreset_reset_active</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+    <span class="n">_reset_done_diagnostics_active</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
     <span class="n">_reset_selection</span><span class="p">:</span> <span class="n">ResetSelection</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="n">_active_graph_capture</span><span class="p">:</span> <span class="n">ExternalGraphCapture</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="n">_autoreset_graph</span><span class="p">:</span> <span class="n">AutoresetGraph</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
@@ -722,11 +725,14 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_pending_control_finite_check</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_reset_obs_finite_valid</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">ones</span><span class="p">((),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">bool</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_device</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_reset_done_count</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">zeros</span><span class="p">((),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">int64</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_device</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_reset_done_diagnostics</span> <span class="o">=</span> <span class="n">ResetDoneDiagnostics</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_device</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_reset_done_interval_published_step</span> <span class="o">=</span> <span class="o">-</span><span class="mi">1</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_tensor_runtime_bound</span> <span class="o">=</span> <span class="kc">False</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_last_initial_episode_steps</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">step_counter</span> <span class="o">=</span> <span class="mi">0</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_autoreset</span> <span class="o">=</span> <span class="kc">True</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_autoreset_reset_active</span> <span class="o">=</span> <span class="kc">False</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_reset_done_diagnostics_active</span> <span class="o">=</span> <span class="kc">False</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_autoreset_scattered_reset_obs</span> <span class="o">=</span> <span class="kc">False</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_rgb_array_renderer_ready</span> <span class="o">=</span> <span class="kc">False</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_nan_guard</span><span class="p">:</span> <span class="s2">&quot;NanGuard | None&quot;</span> <span class="o">=</span> <span class="kc">None</span>
@@ -931,6 +937,23 @@
         <span class="n">capture</span><span class="o">.</span><span class="n">record_host_transition</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;env.</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">,</span> <span class="n">transition</span><span class="p">)</span></div>
 
 
+<div class="viewcode-block" id="TorchEnv.measure_reset_done">
+<a class="viewcode-back" href="../../../api_reference/base/index.html#unilab.base.torch_env.TorchEnv.measure_reset_done">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">measure_reset_done</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">keys</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AbstractContextManager</span><span class="p">[</span><span class="kc">None</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Measure reset phases only inside the active fixed-shape autoreset.&quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reset_done_diagnostics_active</span><span class="p">:</span>
+            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reset_done_diagnostics</span><span class="o">.</span><span class="n">measure</span><span class="p">(</span><span class="o">*</span><span class="n">keys</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">nullcontext</span><span class="p">()</span></div>
+
+
+<div class="viewcode-block" id="TorchEnv.record_reset_done_count">
+<a class="viewcode-back" href="../../../api_reference/base/index.html#unilab.base.torch_env.TorchEnv.record_reset_done_count">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">record_reset_done_count</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Accumulate a known count inside the active fixed-shape autoreset.&quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reset_done_diagnostics_active</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_reset_done_diagnostics</span><span class="o">.</span><span class="n">add_count</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">value</span><span class="p">)</span></div>
+
+
 <div class="viewcode-block" id="TorchEnv.reset_selection_blockers">
 <a class="viewcode-back" href="../../../api_reference/base/index.html#unilab.base.torch_env.TorchEnv.reset_selection_blockers">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">reset_selection_blockers</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
@@ -1088,6 +1111,10 @@
 
         <span class="k">try</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_gate_backend_step_completion</span><span class="p">(</span><span class="n">pending_completion</span><span class="p">)</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cfg</span><span class="o">.</span><span class="n">mjwarp_overflow_check_interval</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="c1"># This host read belongs after the complete control interval,</span>
+                <span class="c1"># before Manager reads and outside the autoreset capture segment.</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_backend</span><span class="o">.</span><span class="n">flush_tensor_validation</span><span class="p">()</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_state</span><span class="o">.</span><span class="n">truncated</span><span class="o">.</span><span class="n">fill_</span><span class="p">(</span><span class="kc">False</span><span class="p">)</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_clear_step_final_observation</span><span class="p">()</span>
 
@@ -1146,11 +1173,10 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">poll_finite_validation</span><span class="p">()</span>
 
         <span class="n">timing</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_state</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">&quot;timing&quot;</span><span class="p">,</span> <span class="p">{})</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="n">did_reset</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">_masked_autoreset</span><span class="p">:</span>
-            <span class="c1"># The fixed-shape path has no host row count or per-phase split.</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">did_reset</span> <span class="ow">or</span> <span class="p">(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_masked_autoreset</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reset_done_interval_published_step</span> <span class="o">!=</span> <span class="bp">self</span><span class="o">.</span><span class="n">step_counter</span>
+        <span class="p">):</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_clear_reset_done_detail_timing</span><span class="p">(</span><span class="n">timing</span><span class="p">)</span>
-            <span class="k">if</span> <span class="n">did_reset</span><span class="p">:</span>
-                <span class="n">timing</span><span class="p">[</span><span class="s2">&quot;reset_done_reset_call_ms&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">timer</span><span class="o">.</span><span class="n">wall_ms</span><span class="p">(</span><span class="s2">&quot;reset_done&quot;</span><span class="p">)</span>
         <span class="n">timing</span><span class="p">[</span><span class="s2">&quot;env_step_total_ms&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">timer</span><span class="o">.</span><span class="n">total_wall_ms</span><span class="p">()</span>
         <span class="n">timer</span><span class="o">.</span><span class="n">publish</span><span class="p">(</span><span class="n">timing</span><span class="p">)</span>
         <span class="n">timing</span><span class="p">[</span><span class="s2">&quot;env_step_other_cpu_ms&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">timer</span><span class="o">.</span><span class="n">residual_cpu_ms</span><span class="p">()</span>
@@ -1562,30 +1588,48 @@
         <span class="n">selection</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reset_selection</span>
         <span class="k">assert</span> <span class="n">selection</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
         <span class="n">state</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_state</span>
+        <span class="n">diagnostics</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reset_done_diagnostics</span>
+        <span class="n">diagnostics</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span>
         <span class="n">done</span> <span class="o">=</span> <span class="n">selection</span><span class="o">.</span><span class="n">mask</span>
-        <span class="n">torch</span><span class="o">.</span><span class="n">logical_or</span><span class="p">(</span><span class="n">state</span><span class="o">.</span><span class="n">terminated</span><span class="p">,</span> <span class="n">state</span><span class="o">.</span><span class="n">truncated</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="n">done</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_reset_done_count</span><span class="o">.</span><span class="n">copy_</span><span class="p">(</span><span class="n">done</span><span class="o">.</span><span class="n">sum</span><span class="p">())</span>
-        <span class="n">state</span><span class="o">.</span><span class="n">info</span><span class="p">[</span><span class="s2">&quot;steps&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">masked_fill_</span><span class="p">(</span><span class="n">done</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
-        <span class="n">final_observation</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ensure_final_observation_scratch</span><span class="p">()</span>
-        <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">values</span> <span class="ow">in</span> <span class="n">state</span><span class="o">.</span><span class="n">obs</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-            <span class="n">final_observation</span><span class="p">[</span><span class="n">name</span><span class="p">]</span><span class="o">.</span><span class="n">copy_</span><span class="p">(</span><span class="n">values</span><span class="p">)</span>
-        <span class="c1"># step() clears final_observation before update_state on every step.</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">record_host_transition</span><span class="p">(</span><span class="s2">&quot;final_observation&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_publish_final_observation</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_autoreset_reset_active</span> <span class="o">=</span> <span class="kc">True</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_autoreset_scattered_reset_obs</span> <span class="o">=</span> <span class="kc">False</span>
-        <span class="k">try</span><span class="p">:</span>
-            <span class="n">new_obs</span><span class="p">,</span> <span class="n">reset_info</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">reset</span><span class="p">(</span><span class="n">selection</span><span class="p">)</span>  <span class="c1"># type: ignore[arg-type]</span>
-        <span class="k">finally</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_autoreset_reset_active</span> <span class="o">=</span> <span class="kc">False</span>
-            <span class="c1"># The eager reset re-selects the working state (Manager-Based</span>
-            <span class="c1"># ``_reset``).  This step publishes the object ``update_state``</span>
-            <span class="c1"># returned; a replayed body never rebinds it.</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_state</span> <span class="o">=</span> <span class="n">state</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_autoreset_scattered_reset_obs</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_validate_reset_observation_mask</span><span class="p">(</span><span class="n">new_obs</span><span class="p">)</span>
-            <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">values</span> <span class="ow">in</span> <span class="n">new_obs</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-                <span class="n">state</span><span class="o">.</span><span class="n">obs</span><span class="p">[</span><span class="n">name</span><span class="p">]</span><span class="o">.</span><span class="n">copy_</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">done</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">],</span> <span class="n">values</span><span class="p">,</span> <span class="n">state</span><span class="o">.</span><span class="n">obs</span><span class="p">[</span><span class="n">name</span><span class="p">]))</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_scatter_reset_info_mask</span><span class="p">(</span><span class="n">reset_info</span><span class="p">,</span> <span class="n">done</span><span class="p">)</span>
+        <span class="k">with</span> <span class="n">diagnostics</span><span class="o">.</span><span class="n">measure</span><span class="p">(</span><span class="s2">&quot;reset_done_total_ms&quot;</span><span class="p">):</span>
+            <span class="n">torch</span><span class="o">.</span><span class="n">logical_or</span><span class="p">(</span><span class="n">state</span><span class="o">.</span><span class="n">terminated</span><span class="p">,</span> <span class="n">state</span><span class="o">.</span><span class="n">truncated</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="n">done</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_reset_done_count</span><span class="o">.</span><span class="n">copy_</span><span class="p">(</span><span class="n">done</span><span class="o">.</span><span class="n">sum</span><span class="p">())</span>
+            <span class="n">diagnostics</span><span class="o">.</span><span class="n">add_count</span><span class="p">(</span><span class="s2">&quot;reset_done_count&quot;</span><span class="p">,</span> <span class="n">done</span><span class="o">.</span><span class="n">sum</span><span class="p">())</span>
+            <span class="k">with</span> <span class="n">diagnostics</span><span class="o">.</span><span class="n">measure</span><span class="p">(</span><span class="s2">&quot;reset_done_terminal_obs_ms&quot;</span><span class="p">):</span>
+                <span class="n">state</span><span class="o">.</span><span class="n">info</span><span class="p">[</span><span class="s2">&quot;steps&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">masked_fill_</span><span class="p">(</span><span class="n">done</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
+                <span class="n">final_observation</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ensure_final_observation_scratch</span><span class="p">()</span>
+                <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">values</span> <span class="ow">in</span> <span class="n">state</span><span class="o">.</span><span class="n">obs</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+                    <span class="n">final_observation</span><span class="p">[</span><span class="n">name</span><span class="p">]</span><span class="o">.</span><span class="n">copy_</span><span class="p">(</span><span class="n">values</span><span class="p">)</span>
+                <span class="c1"># step() clears final_observation before update_state on every step.</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">record_host_transition</span><span class="p">(</span><span class="s2">&quot;final_observation&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_publish_final_observation</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_autoreset_reset_active</span> <span class="o">=</span> <span class="kc">True</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_reset_done_diagnostics_active</span> <span class="o">=</span> <span class="kc">True</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_autoreset_scattered_reset_obs</span> <span class="o">=</span> <span class="kc">False</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="k">with</span> <span class="n">diagnostics</span><span class="o">.</span><span class="n">measure</span><span class="p">(</span><span class="s2">&quot;reset_done_reset_call_ms&quot;</span><span class="p">):</span>
+                    <span class="n">new_obs</span><span class="p">,</span> <span class="n">reset_info</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">reset</span><span class="p">(</span><span class="n">selection</span><span class="p">)</span>  <span class="c1"># type: ignore[arg-type]</span>
+            <span class="k">finally</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_autoreset_reset_active</span> <span class="o">=</span> <span class="kc">False</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_reset_done_diagnostics_active</span> <span class="o">=</span> <span class="kc">False</span>
+                <span class="c1"># The eager reset re-selects the working state (Manager-Based</span>
+                <span class="c1"># ``_reset``). This step publishes the object ``update_state``</span>
+                <span class="c1"># returned; a replayed body never rebinds it.</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_state</span> <span class="o">=</span> <span class="n">state</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_autoreset_cuda_graph</span><span class="p">:</span>
+                <span class="n">diagnostics</span><span class="o">.</span><span class="n">add_host_timings</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_collect_reset_backend_timing_ms</span><span class="p">())</span>
+            <span class="k">with</span> <span class="n">diagnostics</span><span class="o">.</span><span class="n">measure</span><span class="p">(</span><span class="s2">&quot;reset_done_obs_scatter_ms&quot;</span><span class="p">):</span>
+                <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_autoreset_scattered_reset_obs</span><span class="p">:</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_validate_reset_observation_mask</span><span class="p">(</span><span class="n">new_obs</span><span class="p">)</span>
+                    <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">values</span> <span class="ow">in</span> <span class="n">new_obs</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+                        <span class="n">state</span><span class="o">.</span><span class="n">obs</span><span class="p">[</span><span class="n">name</span><span class="p">]</span><span class="o">.</span><span class="n">copy_</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">done</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">],</span> <span class="n">values</span><span class="p">,</span> <span class="n">state</span><span class="o">.</span><span class="n">obs</span><span class="p">[</span><span class="n">name</span><span class="p">]))</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_scatter_reset_info_mask</span><span class="p">(</span><span class="n">reset_info</span><span class="p">,</span> <span class="n">done</span><span class="p">)</span>
+        <span class="n">diagnostics</span><span class="o">.</span><span class="n">record_internal_gap</span><span class="p">(</span>
+            <span class="p">(</span>
+                <span class="s2">&quot;reset_done_terminal_obs_ms&quot;</span><span class="p">,</span>
+                <span class="s2">&quot;reset_done_reset_call_ms&quot;</span><span class="p">,</span>
+                <span class="s2">&quot;reset_done_obs_scatter_ms&quot;</span><span class="p">,</span>
+            <span class="p">)</span>
+        <span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_publish_final_observation</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">assert</span> <span class="bp">self</span><span class="o">.</span><span class="n">_state</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
@@ -1606,7 +1650,11 @@
             <span class="n">generators</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_graph_generators</span><span class="p">(),</span>
             <span class="n">warmup</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_autoreset_graph_warmup</span><span class="p">,</span>
             <span class="n">capture_error_mode</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_autoreset_graph_capture_mode</span><span class="p">,</span>
+            <span class="n">prepare_capture</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_prepare_autoreset_capture</span><span class="p">,</span>
         <span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_prepare_autoreset_capture</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Check what the first capture will read; runs once, outside any capture.&quot;&quot;&quot;</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_bind_graph_capture</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">capture</span><span class="p">:</span> <span class="n">ExternalGraphCapture</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_active_graph_capture</span> <span class="o">=</span> <span class="n">capture</span>
@@ -1968,10 +2016,22 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_record_finite_validation</span><span class="p">(</span><span class="n">value</span><span class="p">)</span></div>
 
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">_publish_reset_done_interval</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">if</span> <span class="p">(</span>
+            <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_masked_autoreset</span>
+            <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">_state</span> <span class="ow">is</span> <span class="kc">None</span>
+            <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">step_counter</span> <span class="o">==</span> <span class="mi">0</span>
+            <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reset_done_interval_published_step</span> <span class="o">==</span> <span class="bp">self</span><span class="o">.</span><span class="n">step_counter</span>
+        <span class="p">):</span>
+            <span class="k">return</span>
+        <span class="n">timing</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_state</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">&quot;timing&quot;</span><span class="p">,</span> <span class="p">{})</span>
+        <span class="n">timing</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_reset_done_diagnostics</span><span class="o">.</span><span class="n">publish</span><span class="p">())</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_reset_done_interval_published_step</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">step_counter</span>
+
 <div class="viewcode-block" id="TorchEnv.poll_finite_validation">
 <a class="viewcode-back" href="../../../api_reference/base/index.html#unilab.base.torch_env.TorchEnv.poll_finite_validation">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">poll_finite_validation</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">force</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Publish all deferred verdicts at one fixed host boundary.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Publish deferred verdicts and reset diagnostics at one host boundary.&quot;&quot;&quot;</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_defer_finite_validation</span><span class="p">:</span>
             <span class="k">return</span> <span class="kc">True</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">force</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">step_counter</span> <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">_finite_validation_interval</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">:</span>
@@ -2007,6 +2067,7 @@
 
         <span class="n">valid</span> <span class="o">=</span> <span class="nb">bool</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">stack</span><span class="p">(</span><span class="n">verdicts</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">()</span><span class="o">.</span><span class="n">detach</span><span class="p">()</span><span class="o">.</span><span class="n">cpu</span><span class="p">()</span><span class="o">.</span><span class="n">item</span><span class="p">())</span>
         <span class="k">if</span> <span class="n">valid</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_publish_reset_done_interval</span><span class="p">()</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_finite_verdict</span><span class="o">.</span><span class="n">fill_</span><span class="p">(</span><span class="kc">True</span><span class="p">)</span>
             <span class="k">for</span> <span class="n">named</span> <span class="ow">in</span> <span class="n">named_sets</span><span class="p">:</span>
                 <span class="n">named</span><span class="o">.</span><span class="n">clear</span><span class="p">()</span>
@@ -2045,6 +2106,7 @@
             <span class="k">if</span> <span class="nb">callable</span><span class="p">(</span><span class="n">poll</span><span class="p">)</span> <span class="ow">and</span> <span class="n">poll</span><span class="p">()</span> <span class="ow">is</span> <span class="kc">False</span><span class="p">:</span>
                 <span class="n">handled_nonfatal</span> <span class="o">=</span> <span class="kc">True</span>
         <span class="k">if</span> <span class="n">handled_nonfatal</span> <span class="ow">and</span> <span class="n">base_valid</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_publish_reset_done_interval</span><span class="p">()</span>
             <span class="k">return</span> <span class="kc">True</span>
         <span class="n">sources</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">base_valid</span><span class="p">:</span>

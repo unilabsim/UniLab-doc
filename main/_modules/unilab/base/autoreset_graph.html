@@ -588,10 +588,11 @@
 <span class="sd">   capture stream and returns an ``ExternalGraphCapture`` handle, which the env</span>
 <span class="sd">   binds so that env/manager host transitions record on the same handle as the</span>
 <span class="sd">   backend&#39;s own.</span>
-<span class="sd">3. Capture records device work without executing it, so the graph is replayed</span>
-<span class="sd">   once immediately; the host transitions already ran during capture.</span>
-<span class="sd">4. Every later call checks the backend&#39;s replay guards, replays the graph and</span>
-<span class="sd">   re-applies the recorded host transitions in recording order.</span>
+<span class="sd">3. Capture records device work without executing it, so replay guards are</span>
+<span class="sd">   checked and the graph is replayed once immediately; the host transitions</span>
+<span class="sd">   already ran during capture.</span>
+<span class="sd">4. Every later call checks the replay guards, replays the graph and re-applies</span>
+<span class="sd">   the recorded host transitions in recording order.</span>
 <span class="sd">5. No finalizer runs inside the capture. The body allocates enough to trigger</span>
 <span class="sd">   the cyclic collector there, and finalizing a previously closed owner is a</span>
 <span class="sd">   capture-unsafe runtime call, so pending cyclic garbage is collected first</span>
@@ -638,6 +639,7 @@
         <span class="n">generators</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">torch</span><span class="o">.</span><span class="n">Generator</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
         <span class="n">warmup</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span><span class="p">,</span>
         <span class="n">capture_error_mode</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;thread_local&quot;</span><span class="p">,</span>
+        <span class="n">prepare_capture</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="kc">None</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">if</span> <span class="n">device</span><span class="o">.</span><span class="n">type</span> <span class="o">!=</span> <span class="s2">&quot;cuda&quot;</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;AutoresetGraph requires a CUDA device, got </span><span class="si">{</span><span class="n">device</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
@@ -660,6 +662,8 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_generators</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">generators</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_warmup</span> <span class="o">=</span> <span class="n">warmup</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_capture_error_mode</span> <span class="o">=</span> <span class="n">capture_error_mode</span>
+        <span class="c1"># Runs once, outside any capture, right before the first capture.</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_prepare_capture</span> <span class="o">=</span> <span class="n">prepare_capture</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_eager_calls</span> <span class="o">=</span> <span class="mi">0</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_graph</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">CUDAGraph</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_capture</span><span class="p">:</span> <span class="n">ExternalGraphCapture</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
@@ -691,6 +695,9 @@
             <span class="bp">self</span><span class="o">.</span><span class="n">_eager_calls</span> <span class="o">+=</span> <span class="mi">1</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_body</span><span class="p">()</span>
             <span class="k">return</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_prepare_capture</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">prepare</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_prepare_capture</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_prepare_capture</span><span class="p">,</span> <span class="kc">None</span>
+            <span class="n">prepare</span><span class="p">()</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_capture_and_run</span><span class="p">()</span></div>
 
 
@@ -729,10 +736,11 @@
                 <span class="k">raise</span> <span class="n">GraphCaptureError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;autoreset graph capture failed: </span><span class="si">{</span><span class="n">exc</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
             <span class="n">current</span><span class="o">.</span><span class="n">wait_stream</span><span class="p">(</span><span class="n">stream</span><span class="p">)</span>
             <span class="k">assert</span> <span class="n">capture</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_graph</span> <span class="o">=</span> <span class="n">graph</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_capture</span> <span class="o">=</span> <span class="n">capture</span>
             <span class="c1"># Capture recorded the device work without executing it; the host</span>
             <span class="c1"># transitions already ran once during capture.</span>
+            <span class="n">capture</span><span class="o">.</span><span class="n">check_replay_guards</span><span class="p">()</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_graph</span> <span class="o">=</span> <span class="n">graph</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_capture</span> <span class="o">=</span> <span class="n">capture</span>
             <span class="n">graph</span><span class="o">.</span><span class="n">replay</span><span class="p">()</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">replays</span> <span class="o">+=</span> <span class="mi">1</span></div>
 
