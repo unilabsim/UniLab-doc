@@ -592,15 +592,33 @@
 <span class="sd">   once immediately; the host transitions already ran during capture.</span>
 <span class="sd">4. Every later call checks the backend&#39;s replay guards, replays the graph and</span>
 <span class="sd">   re-applies the recorded host transitions in recording order.</span>
+<span class="sd">5. No finalizer runs inside the capture. The body allocates enough to trigger</span>
+<span class="sd">   the cyclic collector there, and finalizing a previously closed owner is a</span>
+<span class="sd">   capture-unsafe runtime call, so pending cyclic garbage is collected first</span>
+<span class="sd">   and the collector stays suspended for the capture.</span>
 <span class="sd">&quot;&quot;&quot;</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span><span class="p">,</span> <span class="n">Sequence</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">gc</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span><span class="p">,</span> <span class="n">Iterator</span><span class="p">,</span> <span class="n">Sequence</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">contextlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">contextmanager</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">unisim.backend.graph_capture</span><span class="w"> </span><span class="kn">import</span> <span class="n">ExternalGraphCapture</span><span class="p">,</span> <span class="n">GraphCaptureError</span>
+
+
+<span class="nd">@contextmanager</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_suspend_gc</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Iterator</span><span class="p">[</span><span class="kc">None</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Keep the cyclic collector, and with it every finalizer, out of a capture.&quot;&quot;&quot;</span>
+    <span class="n">enabled</span> <span class="o">=</span> <span class="n">gc</span><span class="o">.</span><span class="n">isenabled</span><span class="p">()</span>
+    <span class="n">gc</span><span class="o">.</span><span class="n">disable</span><span class="p">()</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">yield</span>
+    <span class="k">finally</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">enabled</span><span class="p">:</span>
+            <span class="n">gc</span><span class="o">.</span><span class="n">enable</span><span class="p">()</span>
 
 
 <div class="viewcode-block" id="AutoresetGraph">
@@ -677,37 +695,46 @@
 
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_capture_and_run</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="n">current</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">current_stream</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_device</span><span class="p">)</span>
-        <span class="n">stream</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">Stream</span><span class="p">(</span><span class="n">device</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_device</span><span class="p">)</span>
-        <span class="n">stream</span><span class="o">.</span><span class="n">wait_stream</span><span class="p">(</span><span class="n">current</span><span class="p">)</span>
-        <span class="n">graph</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">CUDAGraph</span><span class="p">()</span>
-        <span class="k">for</span> <span class="n">generator</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_generators</span><span class="p">:</span>
-            <span class="n">graph</span><span class="o">.</span><span class="n">register_generator_state</span><span class="p">(</span><span class="n">generator</span><span class="p">)</span>
-        <span class="n">capture</span><span class="p">:</span> <span class="n">ExternalGraphCapture</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-        <span class="k">try</span><span class="p">:</span>
-            <span class="k">with</span> <span class="n">torch</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">graph</span><span class="p">(</span>
-                <span class="n">graph</span><span class="p">,</span> <span class="n">stream</span><span class="o">=</span><span class="n">stream</span><span class="p">,</span> <span class="n">capture_error_mode</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_capture_error_mode</span>
-            <span class="p">):</span>
-                <span class="k">with</span> <span class="bp">self</span><span class="o">.</span><span class="n">_backend</span><span class="o">.</span><span class="n">torch_graph_capture_scope</span><span class="p">(</span>
-                    <span class="n">stream</span><span class="p">,</span> <span class="n">capture_error_mode</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_capture_error_mode</span>
-                <span class="p">)</span> <span class="k">as</span> <span class="n">capture</span><span class="p">:</span>
-                    <span class="bp">self</span><span class="o">.</span><span class="n">_bind_capture</span><span class="p">(</span><span class="n">capture</span><span class="p">)</span>
-                    <span class="k">try</span><span class="p">:</span>
-                        <span class="bp">self</span><span class="o">.</span><span class="n">_body</span><span class="p">()</span>
-                    <span class="k">finally</span><span class="p">:</span>
-                        <span class="bp">self</span><span class="o">.</span><span class="n">_bind_capture</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span>
-        <span class="k">except</span> <span class="n">GraphCaptureError</span><span class="p">:</span>
-            <span class="k">raise</span>
-        <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="n">GraphCaptureError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;autoreset graph capture failed: </span><span class="si">{</span><span class="n">exc</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
-        <span class="n">current</span><span class="o">.</span><span class="n">wait_stream</span><span class="p">(</span><span class="n">stream</span><span class="p">)</span>
-        <span class="k">assert</span> <span class="n">capture</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_graph</span> <span class="o">=</span> <span class="n">graph</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_capture</span> <span class="o">=</span> <span class="n">capture</span>
-        <span class="c1"># Capture recorded the device work without executing it; the host</span>
-        <span class="c1"># transitions already ran once during capture.</span>
-        <span class="n">graph</span><span class="o">.</span><span class="n">replay</span><span class="p">()</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">replays</span> <span class="o">+=</span> <span class="mi">1</span></div>
+        <span class="c1"># Closing an earlier owner leaves its torch.cuda.CUDAGraph and its pinned</span>
+        <span class="c1"># host caches to the cyclic collector, and destroying either inside a</span>
+        <span class="c1"># capture is a runtime call the capture rejects: it fails with</span>
+        <span class="c1"># cudaErrorStreamCaptureUnsupported and invalidates the capture, which</span>
+        <span class="c1"># the next launch reports as cudaErrorStreamCaptureInvalidated. Release</span>
+        <span class="c1"># pending cyclic garbage now, while no capture is active, and keep the</span>
+        <span class="c1"># collector out of the capture.</span>
+        <span class="n">gc</span><span class="o">.</span><span class="n">collect</span><span class="p">()</span>
+        <span class="k">with</span> <span class="n">_suspend_gc</span><span class="p">():</span>
+            <span class="n">current</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">current_stream</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_device</span><span class="p">)</span>
+            <span class="n">stream</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">Stream</span><span class="p">(</span><span class="n">device</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_device</span><span class="p">)</span>
+            <span class="n">stream</span><span class="o">.</span><span class="n">wait_stream</span><span class="p">(</span><span class="n">current</span><span class="p">)</span>
+            <span class="n">graph</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">CUDAGraph</span><span class="p">()</span>
+            <span class="k">for</span> <span class="n">generator</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_generators</span><span class="p">:</span>
+                <span class="n">graph</span><span class="o">.</span><span class="n">register_generator_state</span><span class="p">(</span><span class="n">generator</span><span class="p">)</span>
+            <span class="n">capture</span><span class="p">:</span> <span class="n">ExternalGraphCapture</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="k">with</span> <span class="n">torch</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">graph</span><span class="p">(</span>
+                    <span class="n">graph</span><span class="p">,</span> <span class="n">stream</span><span class="o">=</span><span class="n">stream</span><span class="p">,</span> <span class="n">capture_error_mode</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_capture_error_mode</span>
+                <span class="p">):</span>
+                    <span class="k">with</span> <span class="bp">self</span><span class="o">.</span><span class="n">_backend</span><span class="o">.</span><span class="n">torch_graph_capture_scope</span><span class="p">(</span>
+                        <span class="n">stream</span><span class="p">,</span> <span class="n">capture_error_mode</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_capture_error_mode</span>
+                    <span class="p">)</span> <span class="k">as</span> <span class="n">capture</span><span class="p">:</span>
+                        <span class="bp">self</span><span class="o">.</span><span class="n">_bind_capture</span><span class="p">(</span><span class="n">capture</span><span class="p">)</span>
+                        <span class="k">try</span><span class="p">:</span>
+                            <span class="bp">self</span><span class="o">.</span><span class="n">_body</span><span class="p">()</span>
+                        <span class="k">finally</span><span class="p">:</span>
+                            <span class="bp">self</span><span class="o">.</span><span class="n">_bind_capture</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span>
+            <span class="k">except</span> <span class="n">GraphCaptureError</span><span class="p">:</span>
+                <span class="k">raise</span>
+            <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="n">GraphCaptureError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;autoreset graph capture failed: </span><span class="si">{</span><span class="n">exc</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+            <span class="n">current</span><span class="o">.</span><span class="n">wait_stream</span><span class="p">(</span><span class="n">stream</span><span class="p">)</span>
+            <span class="k">assert</span> <span class="n">capture</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_graph</span> <span class="o">=</span> <span class="n">graph</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_capture</span> <span class="o">=</span> <span class="n">capture</span>
+            <span class="c1"># Capture recorded the device work without executing it; the host</span>
+            <span class="c1"># transitions already ran once during capture.</span>
+            <span class="n">graph</span><span class="o">.</span><span class="n">replay</span><span class="p">()</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">replays</span> <span class="o">+=</span> <span class="mi">1</span></div>
 
 
 
