@@ -588,6 +588,8 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">omegaconf</span><span class="w"> </span><span class="kn">import</span> <span class="n">DictConfig</span><span class="p">,</span> <span class="n">OmegaConf</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">unilab.base.process_device</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">apply_backend_env_device_override</span><span class="p">,</span>
+    <span class="n">apply_collector_tensor_device_override</span><span class="p">,</span>
     <span class="n">canonicalize_collector_tensor_device</span><span class="p">,</span>
     <span class="n">is_host_bridge_backend</span><span class="p">,</span>
 <span class="p">)</span>
@@ -636,6 +638,34 @@
 
 
 
+<div class="viewcode-block" id="apply_env_device_overrides">
+<a class="viewcode-back" href="../../../api_reference/training/_autosummary/unilab.training.tensor_runtime.apply_env_device_overrides.html#unilab.training.tensor_runtime.apply_env_device_overrides">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">apply_env_device_overrides</span><span class="p">(</span>
+    <span class="n">cfg</span><span class="p">:</span> <span class="n">DictConfig</span><span class="p">,</span>
+    <span class="n">env_cfg_override</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">learner_device</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Route one env override onto the learner device for the configured backend.</span>
+
+<span class="sd">    Applies :func:`apply_backend_env_device_override` and then</span>
+<span class="sd">    :func:`apply_collector_tensor_device_override`, so both steps see the same</span>
+<span class="sd">    learner device and the collector-tensor request is read from</span>
+<span class="sd">    ``training.collector_tensor_device``.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">sim_backend</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">cfg</span><span class="o">.</span><span class="n">training</span><span class="o">.</span><span class="n">sim_backend</span><span class="p">)</span>
+    <span class="n">routed</span> <span class="o">=</span> <span class="n">apply_backend_env_device_override</span><span class="p">(</span>
+        <span class="n">env_cfg_override</span><span class="p">,</span> <span class="n">sim_backend</span><span class="p">,</span> <span class="n">learner_device</span><span class="o">=</span><span class="n">learner_device</span>
+    <span class="p">)</span>
+    <span class="k">return</span> <span class="n">apply_collector_tensor_device_override</span><span class="p">(</span>
+        <span class="n">routed</span><span class="p">,</span>
+        <span class="n">sim_backend</span><span class="p">,</span>
+        <span class="n">collector_tensor_device</span><span class="o">=</span><span class="n">select_collector_tensor_device</span><span class="p">(</span><span class="n">cfg</span><span class="p">),</span>
+        <span class="n">learner_device</span><span class="o">=</span><span class="n">learner_device</span><span class="p">,</span>
+    <span class="p">)</span></div>
+
+
+
 <div class="viewcode-block" id="resolve_recorded_collector_tensor_device">
 <a class="viewcode-back" href="../../../api_reference/training/_autosummary/unilab.training.tensor_runtime.resolve_recorded_collector_tensor_device.html#unilab.training.tensor_runtime.resolve_recorded_collector_tensor_device">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">resolve_recorded_collector_tensor_device</span><span class="p">(</span>
@@ -677,57 +707,6 @@
         <span class="n">collector_tensor_device</span><span class="o">=</span><span class="n">select_collector_tensor_device</span><span class="p">(</span><span class="n">cfg</span><span class="p">),</span>
         <span class="n">algo_name</span><span class="o">=</span><span class="n">algo_name</span><span class="p">,</span>
         <span class="n">allow_cpu_carrier_with_cuda_learner</span><span class="o">=</span><span class="n">cuda_learner_cpu_carrier_opted_in</span><span class="p">(),</span>
-    <span class="p">)</span></div>
-
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">_resolve_positive_training_int</span><span class="p">(</span>
-    <span class="n">cfg</span><span class="p">:</span> <span class="n">DictConfig</span><span class="p">,</span>
-    <span class="o">*</span><span class="p">,</span>
-    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-    <span class="n">default</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
-    <span class="n">algo_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-    <span class="n">maximum</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
-    <span class="n">value</span> <span class="o">=</span> <span class="n">OmegaConf</span><span class="o">.</span><span class="n">select</span><span class="p">(</span><span class="n">cfg</span><span class="p">,</span> <span class="sa">f</span><span class="s2">&quot;training.</span><span class="si">{</span><span class="n">key</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="n">default</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">value</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">default</span>
-    <span class="k">if</span> <span class="nb">type</span><span class="p">(</span><span class="n">value</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="nb">int</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span>
-            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">algo_name</span><span class="si">}</span><span class="s2"> training.</span><span class="si">{</span><span class="n">key</span><span class="si">}</span><span class="s2"> must be a positive integer or omitted, got </span><span class="si">{</span><span class="n">value</span><span class="si">!r}</span><span class="s2">&quot;</span>
-        <span class="p">)</span>
-    <span class="n">suffix</span> <span class="o">=</span> <span class="s2">&quot;&quot;</span> <span class="k">if</span> <span class="n">maximum</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="sa">f</span><span class="s2">&quot; and no greater than </span><span class="si">{</span><span class="n">maximum</span><span class="si">}</span><span class="s2">&quot;</span>
-    <span class="k">if</span> <span class="n">value</span> <span class="o">&lt;=</span> <span class="mi">0</span> <span class="ow">or</span> <span class="p">(</span><span class="n">maximum</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">value</span> <span class="o">&gt;</span> <span class="n">maximum</span><span class="p">):</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">algo_name</span><span class="si">}</span><span class="s2"> training.</span><span class="si">{</span><span class="n">key</span><span class="si">}</span><span class="s2"> must be a positive integer</span><span class="si">{</span><span class="n">suffix</span><span class="si">}</span><span class="s2">, got </span><span class="si">{</span><span class="n">value</span><span class="si">!r}</span><span class="s2">&quot;</span>
-        <span class="p">)</span>
-    <span class="k">return</span> <span class="n">value</span>
-
-
-<div class="viewcode-block" id="resolve_inference_slot_capacity">
-<a class="viewcode-back" href="../../../api_reference/training/_autosummary/unilab.training.tensor_runtime.resolve_inference_slot_capacity.html#unilab.training.tensor_runtime.resolve_inference_slot_capacity">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">resolve_inference_slot_capacity</span><span class="p">(</span><span class="n">cfg</span><span class="p">:</span> <span class="n">DictConfig</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">algo_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Resolve the bounded inference-ring capacity before IPC construction.&quot;&quot;&quot;</span>
-    <span class="k">return</span> <span class="n">_resolve_positive_training_int</span><span class="p">(</span>
-        <span class="n">cfg</span><span class="p">,</span>
-        <span class="n">key</span><span class="o">=</span><span class="s2">&quot;inference_slot_capacity&quot;</span><span class="p">,</span>
-        <span class="n">default</span><span class="o">=</span><span class="n">DEFAULT_INFERENCE_SLOT_CAPACITY</span><span class="p">,</span>
-        <span class="n">algo_name</span><span class="o">=</span><span class="n">algo_name</span><span class="p">,</span>
-        <span class="n">maximum</span><span class="o">=</span><span class="n">MAX_INFERENCE_SLOT_CAPACITY</span><span class="p">,</span>
-    <span class="p">)</span></div>
-
-
-
-<div class="viewcode-block" id="resolve_collector_metrics_interval">
-<a class="viewcode-back" href="../../../api_reference/training/_autosummary/unilab.training.tensor_runtime.resolve_collector_metrics_interval.html#unilab.training.tensor_runtime.resolve_collector_metrics_interval">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">resolve_collector_metrics_interval</span><span class="p">(</span><span class="n">cfg</span><span class="p">:</span> <span class="n">DictConfig</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">algo_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Resolve the device-metric compaction/reporting interval.&quot;&quot;&quot;</span>
-    <span class="k">return</span> <span class="n">_resolve_positive_training_int</span><span class="p">(</span>
-        <span class="n">cfg</span><span class="p">,</span>
-        <span class="n">key</span><span class="o">=</span><span class="s2">&quot;collector_metrics_interval&quot;</span><span class="p">,</span>
-        <span class="n">default</span><span class="o">=</span><span class="n">DEFAULT_COLLECTOR_METRICS_INTERVAL</span><span class="p">,</span>
-        <span class="n">algo_name</span><span class="o">=</span><span class="n">algo_name</span><span class="p">,</span>
-        <span class="n">maximum</span><span class="o">=</span><span class="n">MAX_COLLECTOR_METRICS_INTERVAL</span><span class="p">,</span>
     <span class="p">)</span></div>
 
 

@@ -579,6 +579,7 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sequence</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span><span class="p">,</span> <span class="n">field</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">functools</span><span class="w"> </span><span class="kn">import</span> <span class="n">lru_cache</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Callable</span><span class="p">,</span> <span class="n">ClassVar</span><span class="p">,</span> <span class="n">Literal</span><span class="p">,</span> <span class="n">cast</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
@@ -734,45 +735,20 @@
     <span class="p">)</span>
 
 
-<span class="n">_MotionRelativeStateFn</span> <span class="o">=</span> <span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span>
-<span class="n">_update_motion_relative_state_compiled</span><span class="p">:</span> <span class="n">_MotionRelativeStateFn</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-<span class="n">_update_motion_metrics_compiled</span><span class="p">:</span> <span class="n">_MotionRelativeStateFn</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-<span class="n">_motion_reset_values_compiled</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-<span class="n">_ingest_motion_packet_compiled</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-<span class="n">_refresh_motion_robot_state_compiled</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-
-
 <span class="k">def</span><span class="w"> </span><span class="nf">_compiled_motion_relative_state_available</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Whether Torch compilation is available for the owner-relative kernel.&quot;&quot;&quot;</span>
     <span class="k">return</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">torch</span><span class="p">,</span> <span class="s2">&quot;compile&quot;</span><span class="p">)</span> <span class="ow">and</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">compiler</span><span class="p">,</span> <span class="s2">&quot;is_compiling&quot;</span><span class="p">)</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_bind_compiled_motion_relative_state</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">_MotionRelativeStateFn</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Compile the owner-relative kernel once on the declared device.&quot;&quot;&quot;</span>
-    <span class="k">global</span> <span class="n">_update_motion_relative_state_compiled</span>
-    <span class="k">if</span> <span class="n">_update_motion_relative_state_compiled</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">_update_motion_relative_state_compiled</span>
-    <span class="k">if</span> <span class="ow">not</span> <span class="n">_compiled_motion_relative_state_available</span><span class="p">():</span>
-        <span class="k">return</span> <span class="n">_update_motion_relative_state_torch</span>
-    <span class="n">_update_motion_relative_state_compiled</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span>
-        <span class="n">_update_motion_relative_state_torch</span><span class="p">,</span>
-        <span class="n">dynamic</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-    <span class="p">)</span>
-    <span class="k">return</span> <span class="n">_update_motion_relative_state_compiled</span>
+<span class="nd">@lru_cache</span><span class="p">(</span><span class="n">maxsize</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_compiled_kernel</span><span class="p">(</span><span class="n">kernel</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="kc">None</span><span class="p">],</span> <span class="o">*</span><span class="p">,</span> <span class="n">dynamic</span><span class="p">:</span> <span class="nb">bool</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="kc">None</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Return ``kernel`` compiled by Torch, or unchanged when Torch cannot compile.</span>
 
-
-<span class="k">def</span><span class="w"> </span><span class="nf">_bind_compiled_motion_metrics</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">_MotionRelativeStateFn</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Compile the ten-output motion metric kernel once per process.&quot;&quot;&quot;</span>
-    <span class="k">global</span> <span class="n">_update_motion_metrics_compiled</span>
-    <span class="k">if</span> <span class="n">_update_motion_metrics_compiled</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">_update_motion_metrics_compiled</span>
+<span class="sd">    Cached per kernel and ``dynamic`` flag, so each kernel compiles once per process.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">_compiled_motion_relative_state_available</span><span class="p">():</span>
-        <span class="k">return</span> <span class="n">_update_motion_metrics_torch</span>
-    <span class="n">_update_motion_metrics_compiled</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span>
-        <span class="n">_update_motion_metrics_torch</span><span class="p">,</span>
-        <span class="n">dynamic</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-    <span class="p">)</span>
-    <span class="k">return</span> <span class="n">_update_motion_metrics_compiled</span>
+        <span class="k">return</span> <span class="n">kernel</span>
+    <span class="k">return</span> <span class="n">cast</span><span class="p">(</span><span class="s2">&quot;Callable[..., None]&quot;</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">kernel</span><span class="p">,</span> <span class="n">dynamic</span><span class="o">=</span><span class="n">dynamic</span><span class="p">))</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_motion_reset_values_kernel</span><span class="p">(</span>
@@ -805,69 +781,6 @@
     <span class="n">root_output</span><span class="p">[:,</span> <span class="mi">10</span><span class="p">:</span><span class="mi">13</span><span class="p">]</span> <span class="o">=</span> <span class="n">packet_body_ang_vel_w</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">+</span> <span class="n">velocity</span><span class="p">[:,</span> <span class="mi">3</span><span class="p">:]</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_bind_compiled_motion_reset_values</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="kc">None</span><span class="p">]:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Compile the reset value/root construction once per process.&quot;&quot;&quot;</span>
-    <span class="k">global</span> <span class="n">_motion_reset_values_compiled</span>
-    <span class="k">if</span> <span class="n">_motion_reset_values_compiled</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">_motion_reset_values_compiled</span>
-    <span class="k">if</span> <span class="ow">not</span> <span class="n">_compiled_motion_relative_state_available</span><span class="p">():</span>
-        <span class="k">return</span> <span class="n">_motion_reset_values_kernel</span>
-    <span class="n">_motion_reset_values_compiled</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">_motion_reset_values_kernel</span><span class="p">,</span> <span class="n">dynamic</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">_motion_reset_values_compiled</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">_ingest_motion_packet_kernel</span><span class="p">(</span>
-    <span class="n">rows</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">,</span>
-    <span class="n">packet</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">,</span>
-    <span class="n">joint_pos</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">,</span>
-    <span class="n">joint_vel</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">,</span>
-    <span class="n">body_pos</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">,</span>
-    <span class="n">body_quat</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">,</span>
-    <span class="n">body_lin_vel</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">,</span>
-    <span class="n">body_ang_vel</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">,</span>
-    <span class="n">published_body_pos</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">,</span>
-    <span class="n">command</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">,</span>
-    <span class="n">origins</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">,</span>
-    <span class="o">*</span><span class="p">,</span>
-    <span class="n">num_bodies</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
-    <span class="n">num_joints</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Scatter one motion feature packet into the owner&#39;s device carriers.&quot;&quot;&quot;</span>
-    <span class="n">count</span> <span class="o">=</span> <span class="n">rows</span><span class="o">.</span><span class="n">numel</span><span class="p">()</span>
-    <span class="n">joint_width</span> <span class="o">=</span> <span class="n">num_joints</span>
-    <span class="n">vel_start</span><span class="p">,</span> <span class="n">vel_end</span> <span class="o">=</span> <span class="n">joint_width</span><span class="p">,</span> <span class="n">joint_width</span> <span class="o">*</span> <span class="mi">2</span>
-    <span class="n">body_start</span> <span class="o">=</span> <span class="n">vel_end</span>
-    <span class="n">quat_start</span> <span class="o">=</span> <span class="n">body_start</span> <span class="o">+</span> <span class="n">num_bodies</span> <span class="o">*</span> <span class="mi">3</span>
-    <span class="n">lin_start</span> <span class="o">=</span> <span class="n">quat_start</span> <span class="o">+</span> <span class="n">num_bodies</span> <span class="o">*</span> <span class="mi">4</span>
-    <span class="n">ang_start</span> <span class="o">=</span> <span class="n">lin_start</span> <span class="o">+</span> <span class="n">num_bodies</span> <span class="o">*</span> <span class="mi">3</span>
-    <span class="n">joint_pos</span><span class="o">.</span><span class="n">index_copy_</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">rows</span><span class="p">,</span> <span class="n">packet</span><span class="p">[:,</span> <span class="p">:</span><span class="n">joint_width</span><span class="p">])</span>
-    <span class="n">joint_vel</span><span class="o">.</span><span class="n">index_copy_</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">rows</span><span class="p">,</span> <span class="n">packet</span><span class="p">[:,</span> <span class="n">vel_start</span><span class="p">:</span><span class="n">vel_end</span><span class="p">])</span>
-    <span class="n">body_pos</span><span class="o">.</span><span class="n">index_copy_</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">rows</span><span class="p">,</span> <span class="n">packet</span><span class="p">[:,</span> <span class="n">body_start</span><span class="p">:</span><span class="n">quat_start</span><span class="p">]</span><span class="o">.</span><span class="n">view</span><span class="p">(</span><span class="n">count</span><span class="p">,</span> <span class="n">num_bodies</span><span class="p">,</span> <span class="mi">3</span><span class="p">))</span>
-    <span class="n">body_quat</span><span class="o">.</span><span class="n">index_copy_</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">rows</span><span class="p">,</span> <span class="n">packet</span><span class="p">[:,</span> <span class="n">quat_start</span><span class="p">:</span><span class="n">lin_start</span><span class="p">]</span><span class="o">.</span><span class="n">view</span><span class="p">(</span><span class="n">count</span><span class="p">,</span> <span class="n">num_bodies</span><span class="p">,</span> <span class="mi">4</span><span class="p">))</span>
-    <span class="n">body_lin_vel</span><span class="o">.</span><span class="n">index_copy_</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">rows</span><span class="p">,</span> <span class="n">packet</span><span class="p">[:,</span> <span class="n">lin_start</span><span class="p">:</span><span class="n">ang_start</span><span class="p">]</span><span class="o">.</span><span class="n">view</span><span class="p">(</span><span class="n">count</span><span class="p">,</span> <span class="n">num_bodies</span><span class="p">,</span> <span class="mi">3</span><span class="p">))</span>
-    <span class="n">body_ang_vel</span><span class="o">.</span><span class="n">index_copy_</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">rows</span><span class="p">,</span> <span class="n">packet</span><span class="p">[:,</span> <span class="n">ang_start</span><span class="p">:]</span><span class="o">.</span><span class="n">view</span><span class="p">(</span><span class="n">count</span><span class="p">,</span> <span class="n">num_bodies</span><span class="p">,</span> <span class="mi">3</span><span class="p">))</span>
-    <span class="n">published_body_pos</span><span class="o">.</span><span class="n">index_copy_</span><span class="p">(</span>
-        <span class="mi">0</span><span class="p">,</span>
-        <span class="n">rows</span><span class="p">,</span>
-        <span class="n">packet</span><span class="p">[:,</span> <span class="n">body_start</span><span class="p">:</span><span class="n">quat_start</span><span class="p">]</span><span class="o">.</span><span class="n">view</span><span class="p">(</span><span class="n">count</span><span class="p">,</span> <span class="n">num_bodies</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span> <span class="o">+</span> <span class="n">origins</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">,</span> <span class="p">:],</span>
-    <span class="p">)</span>
-    <span class="n">command</span><span class="o">.</span><span class="n">index_copy_</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">rows</span><span class="p">,</span> <span class="n">packet</span><span class="p">[:,</span> <span class="p">:</span> <span class="n">joint_width</span> <span class="o">*</span> <span class="mi">2</span><span class="p">])</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">_bind_compiled_motion_packet_ingest</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="kc">None</span><span class="p">]:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Compile the owner packet scatter once for full and selected rows.&quot;&quot;&quot;</span>
-    <span class="k">global</span> <span class="n">_ingest_motion_packet_compiled</span>
-    <span class="k">if</span> <span class="n">_ingest_motion_packet_compiled</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">_ingest_motion_packet_compiled</span>
-    <span class="k">if</span> <span class="ow">not</span> <span class="n">_compiled_motion_relative_state_available</span><span class="p">():</span>
-        <span class="k">return</span> <span class="n">_ingest_motion_packet_kernel</span>
-    <span class="n">_ingest_motion_packet_compiled</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span>
-        <span class="n">_ingest_motion_packet_kernel</span><span class="p">,</span>
-        <span class="n">dynamic</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-    <span class="p">)</span>
-    <span class="k">return</span> <span class="n">_ingest_motion_packet_compiled</span>
-
-
 <span class="k">def</span><span class="w"> </span><span class="nf">_refresh_motion_robot_state_kernel</span><span class="p">(</span>
     <span class="n">rows</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">,</span>
     <span class="n">view_pos</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">,</span>
@@ -885,24 +798,6 @@
     <span class="n">robot_body_quat</span><span class="p">[</span><span class="n">target</span><span class="p">]</span> <span class="o">=</span> <span class="n">view_quat</span><span class="p">[</span><span class="n">target</span><span class="p">]</span>
     <span class="n">robot_body_lin_vel</span><span class="p">[</span><span class="n">target</span><span class="p">]</span> <span class="o">=</span> <span class="n">view_lin_vel</span><span class="p">[</span><span class="n">target</span><span class="p">]</span>
     <span class="n">robot_body_ang_vel</span><span class="p">[</span><span class="n">target</span><span class="p">]</span> <span class="o">=</span> <span class="n">view_ang_vel</span><span class="p">[</span><span class="n">target</span><span class="p">]</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">_bind_compiled_motion_robot_refresh</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="kc">None</span><span class="p">]:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Compile the selected-row robot-state copy once.&quot;&quot;&quot;</span>
-    <span class="k">global</span> <span class="n">_refresh_motion_robot_state_compiled</span>
-    <span class="k">if</span> <span class="n">_refresh_motion_robot_state_compiled</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">_refresh_motion_robot_state_compiled</span>
-    <span class="k">if</span> <span class="ow">not</span> <span class="n">_compiled_motion_relative_state_available</span><span class="p">():</span>
-        <span class="k">return</span> <span class="n">_refresh_motion_robot_state_kernel</span>
-    <span class="n">_refresh_motion_robot_state_compiled</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span>
-        <span class="n">_refresh_motion_robot_state_kernel</span><span class="p">,</span>
-        <span class="n">dynamic</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-    <span class="p">)</span>
-    <span class="k">return</span> <span class="n">_refresh_motion_robot_state_compiled</span>
-
-
-<span class="n">_MotionPostComputeFn</span> <span class="o">=</span> <span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span>
-<span class="n">_motion_post_compute_compiled</span><span class="p">:</span> <span class="n">_MotionPostComputeFn</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_motion_post_compute_kernel</span><span class="p">(</span>
@@ -947,20 +842,6 @@
         <span class="n">robot_body_pos_b</span><span class="p">,</span>
         <span class="n">robot_body_ori_b</span><span class="p">,</span>
     <span class="p">)</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">_bind_compiled_motion_post_compute</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">_MotionPostComputeFn</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Compile the owner post-compute refresh once on the declared device.&quot;&quot;&quot;</span>
-    <span class="k">global</span> <span class="n">_motion_post_compute_compiled</span>
-    <span class="k">if</span> <span class="n">_motion_post_compute_compiled</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">_motion_post_compute_compiled</span>
-    <span class="k">if</span> <span class="ow">not</span> <span class="n">_compiled_motion_relative_state_available</span><span class="p">():</span>
-        <span class="k">return</span> <span class="n">_motion_post_compute_kernel</span>
-    <span class="n">_motion_post_compute_compiled</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span>
-        <span class="n">_motion_post_compute_kernel</span><span class="p">,</span>
-        <span class="n">dynamic</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-    <span class="p">)</span>
-    <span class="k">return</span> <span class="n">_motion_post_compute_compiled</span>
 
 
 <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
@@ -1339,7 +1220,7 @@
             <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="s2">&quot;MotionCommand requires a refreshed scene tensor read phase&quot;</span><span class="p">)</span>
         <span class="n">view</span> <span class="o">=</span> <span class="n">read_plan</span><span class="o">.</span><span class="n">body_tensor_view</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">robot</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">body_names</span><span class="p">)</span>
         <span class="n">row_selector</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_tensor_all_rows</span> <span class="k">if</span> <span class="n">rows</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">rows</span>
-        <span class="n">_bind_compiled_motion_robot_refresh</span><span class="p">()(</span>
+        <span class="n">_compiled_kernel</span><span class="p">(</span><span class="n">_refresh_motion_robot_state_kernel</span><span class="p">,</span> <span class="n">dynamic</span><span class="o">=</span><span class="kc">True</span><span class="p">)(</span>
             <span class="n">row_selector</span><span class="p">,</span>
             <span class="n">view</span><span class="o">.</span><span class="n">pos_w</span><span class="p">,</span>
             <span class="n">view</span><span class="o">.</span><span class="n">quat_w</span><span class="p">,</span>
@@ -1356,7 +1237,7 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_robot_cache_step</span> <span class="o">=</span> <span class="n">step</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_refresh_relative_state</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">rows</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="n">_bind_compiled_motion_relative_state</span><span class="p">()(</span>
+        <span class="n">_compiled_kernel</span><span class="p">(</span><span class="n">_update_motion_relative_state_torch</span><span class="p">,</span> <span class="n">dynamic</span><span class="o">=</span><span class="kc">True</span><span class="p">)(</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_tensor_all_rows</span> <span class="k">if</span> <span class="n">rows</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">rows</span><span class="p">,</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">anchor_body_idx</span><span class="p">,</span>
             <span class="n">cast</span><span class="p">(</span><span class="s2">&quot;torch.Tensor&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_motion_data</span><span class="o">.</span><span class="n">body_pos_w</span><span class="p">),</span>
@@ -1652,7 +1533,7 @@
             <span class="bp">self</span><span class="o">.</span><span class="n">_reset_packet_velocity</span><span class="o">.</span><span class="n">copy_</span><span class="p">(</span><span class="n">packet</span><span class="p">[:,</span> <span class="n">vel_start</span><span class="p">:</span><span class="n">vel_end</span><span class="p">])</span>
             <span class="n">joint_pos</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reset_joint_values_scratch</span>
             <span class="n">root_state</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reset_root_state_scratch</span>
-            <span class="n">_bind_compiled_motion_reset_values</span><span class="p">()(</span>
+            <span class="n">_compiled_kernel</span><span class="p">(</span><span class="n">_motion_reset_values_kernel</span><span class="p">,</span> <span class="n">dynamic</span><span class="o">=</span><span class="kc">False</span><span class="p">)(</span>
                 <span class="n">packet</span><span class="p">[:,</span> <span class="n">joint_start</span><span class="p">:</span><span class="n">joint_end</span><span class="p">],</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_reset_packet_velocity</span><span class="p">,</span>
                 <span class="n">packet</span><span class="p">[:,</span> <span class="n">offsets</span><span class="p">[</span><span class="s2">&quot;body_pos_w&quot;</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span> <span class="p">:</span> <span class="n">offsets</span><span class="p">[</span><span class="s2">&quot;body_pos_w&quot;</span><span class="p">][</span><span class="mi">1</span><span class="p">]]</span><span class="o">.</span><span class="n">view</span><span class="p">(</span>
@@ -1759,7 +1640,7 @@
             <span class="s2">&quot;reset_done_motion_robot_refresh_ms&quot;</span><span class="p">,</span>
             <span class="s2">&quot;reset_done_motion_post_compute_kernel_ms&quot;</span><span class="p">,</span>
         <span class="p">):</span>
-            <span class="n">_bind_compiled_motion_post_compute</span><span class="p">()(</span>
+            <span class="n">_compiled_kernel</span><span class="p">(</span><span class="n">_motion_post_compute_kernel</span><span class="p">,</span> <span class="n">dynamic</span><span class="o">=</span><span class="kc">True</span><span class="p">)(</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_tensor_all_rows</span><span class="p">,</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">anchor_body_idx</span><span class="p">,</span>
                 <span class="n">view</span><span class="o">.</span><span class="n">pos_w</span><span class="p">,</span>
@@ -1865,36 +1746,6 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_motion_feature_layout</span> <span class="o">=</span> <span class="n">cached</span>
         <span class="k">return</span> <span class="n">cached</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_ingest_motion_packet</span><span class="p">(</span>
-        <span class="bp">self</span><span class="p">,</span>
-        <span class="n">rows</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">,</span>
-        <span class="n">packet</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">,</span>
-        <span class="o">*</span><span class="p">,</span>
-        <span class="n">origins</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-    <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Scatter one device motion packet into the command carriers.&quot;&quot;&quot;</span>
-        <span class="n">count</span> <span class="o">=</span> <span class="n">rows</span><span class="o">.</span><span class="n">numel</span><span class="p">()</span>
-        <span class="n">selected_origins</span> <span class="o">=</span> <span class="p">(</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_env_origins</span> <span class="k">if</span> <span class="n">count</span> <span class="o">==</span> <span class="bp">self</span><span class="o">.</span><span class="n">num_envs</span> <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">_env_origins</span><span class="o">.</span><span class="n">index_select</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">rows</span><span class="p">)</span>
-        <span class="p">)</span>
-        <span class="k">if</span> <span class="n">origins</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="n">origins</span> <span class="o">=</span> <span class="n">selected_origins</span>
-        <span class="n">_bind_compiled_motion_packet_ingest</span><span class="p">()(</span>
-            <span class="n">rows</span><span class="p">,</span>
-            <span class="n">packet</span><span class="p">,</span>
-            <span class="n">cast</span><span class="p">(</span><span class="s2">&quot;torch.Tensor&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_motion_data</span><span class="o">.</span><span class="n">joint_pos</span><span class="p">),</span>
-            <span class="n">cast</span><span class="p">(</span><span class="s2">&quot;torch.Tensor&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_motion_data</span><span class="o">.</span><span class="n">joint_vel</span><span class="p">),</span>
-            <span class="n">cast</span><span class="p">(</span><span class="s2">&quot;torch.Tensor&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_motion_data</span><span class="o">.</span><span class="n">body_pos_w</span><span class="p">),</span>
-            <span class="n">cast</span><span class="p">(</span><span class="s2">&quot;torch.Tensor&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_motion_data</span><span class="o">.</span><span class="n">body_quat_w</span><span class="p">),</span>
-            <span class="n">cast</span><span class="p">(</span><span class="s2">&quot;torch.Tensor&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_motion_data</span><span class="o">.</span><span class="n">body_lin_vel_w</span><span class="p">),</span>
-            <span class="n">cast</span><span class="p">(</span><span class="s2">&quot;torch.Tensor&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_motion_data</span><span class="o">.</span><span class="n">body_ang_vel_w</span><span class="p">),</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_body_pos_w</span><span class="p">,</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_command</span><span class="p">,</span>
-            <span class="n">origins</span><span class="p">,</span>
-            <span class="n">num_bodies</span><span class="o">=</span><span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">body_names</span><span class="p">),</span>
-            <span class="n">num_joints</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">motion</span><span class="o">.</span><span class="n">num_joints</span><span class="p">,</span>
-        <span class="p">)</span>
-
     <span class="k">def</span><span class="w"> </span><span class="nf">_ingest_motion_packet_mask</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">reset_mask</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">,</span> <span class="n">packet</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Merge a full-width motion packet into only selected rows.&quot;&quot;&quot;</span>
         <span class="n">scratch</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_motion_packet_scratch</span>
@@ -1980,7 +1831,7 @@
         <span class="k">return</span> <span class="n">cast</span><span class="p">(</span><span class="s2">&quot;tuple[torch.Tensor, ...]&quot;</span><span class="p">,</span> <span class="n">values</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_update_torch_error_metrics</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">rows</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="n">_bind_compiled_motion_metrics</span><span class="p">()(</span>
+        <span class="n">_compiled_kernel</span><span class="p">(</span><span class="n">_update_motion_metrics_torch</span><span class="p">,</span> <span class="n">dynamic</span><span class="o">=</span><span class="kc">True</span><span class="p">)(</span>
             <span class="n">rows</span><span class="o">.</span><span class="n">to</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">int64</span><span class="p">),</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">anchor_body_idx</span><span class="p">,</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_body_pos_w</span><span class="p">,</span>
