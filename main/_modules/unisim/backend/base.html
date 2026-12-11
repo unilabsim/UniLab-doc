@@ -573,7 +573,6 @@
           <h1>Source code for unisim.backend.base</h1><div class="highlight"><pre>
 <span></span><span class="kn">import</span><span class="w"> </span><span class="nn">abc</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">math</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">,</span> <span class="n">Sequence</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span><span class="p">,</span> <span class="n">field</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">enum</span><span class="w"> </span><span class="kn">import</span> <span class="n">Enum</span>
@@ -582,7 +581,13 @@
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 
+<span class="kn">from</span><span class="w"> </span><span class="nn">unisim.backend.floating_root_servo</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">FloatingRootServoConfig</span><span class="p">,</span>
+    <span class="n">FloatingRootServoGainBatch</span><span class="p">,</span>
+    <span class="n">FloatingRootServoWrench</span><span class="p">,</span>
+<span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">unisim.capabilities</span><span class="w"> </span><span class="kn">import</span> <span class="n">CapabilityReport</span><span class="p">,</span> <span class="n">backend_capabilities</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">unisim.capabilities.inspection</span><span class="w"> </span><span class="kn">import</span> <span class="n">ImportReport</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">unisim.dr.types</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">DomainRandomizationCapabilities</span><span class="p">,</span>
     <span class="n">IntervalRandomizationPlan</span><span class="p">,</span>
@@ -590,20 +595,16 @@
     <span class="n">TensorResetRandomizationPayload</span><span class="p">,</span>
     <span class="n">_validate_reset_term</span><span class="p">,</span>
 <span class="p">)</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">unisim.entities</span><span class="w"> </span><span class="kn">import</span> <span class="n">SceneResetRequest</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">unisim.floating_root_servo</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
-    <span class="n">FloatingRootServoConfig</span><span class="p">,</span>
-    <span class="n">FloatingRootServoGainBatch</span><span class="p">,</span>
-    <span class="n">FloatingRootServoWrench</span><span class="p">,</span>
-<span class="p">)</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">unisim.inspection</span><span class="w"> </span><span class="kn">import</span> <span class="n">ImportReport</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">unisim.ray_query</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">unisim.perception.batch_render</span><span class="w"> </span><span class="kn">import</span> <span class="n">CameraSpec</span><span class="p">,</span> <span class="n">RenderSceneDescription</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">unisim.perception.descriptors</span><span class="w"> </span><span class="kn">import</span> <span class="n">SiteFrameDescription</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">unisim.perception.ray_query</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">RayCollisionDescription</span><span class="p">,</span>
     <span class="n">RayGeometryState</span><span class="p">,</span>
     <span class="n">RaySceneDescription</span><span class="p">,</span>
-    <span class="n">RaySiteFrameDescription</span><span class="p">,</span>
 <span class="p">)</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">unisim.scene_layout</span><span class="w"> </span><span class="kn">import</span> <span class="n">CompiledSceneLayout</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">unisim.scene.entities</span><span class="w"> </span><span class="kn">import</span> <span class="n">SceneResetRequest</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">unisim.scene.layout</span><span class="w"> </span><span class="kn">import</span> <span class="n">CompiledSceneLayout</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">unisim.utils.tensor_profile</span><span class="w"> </span><span class="kn">import</span> <span class="n">require_device_declarations</span><span class="p">,</span> <span class="n">tensor_device_parts</span>
 
 
 <span class="nd">@dataclass</span>
@@ -768,7 +769,7 @@
     <span class="s2">&quot;PublicStateWidths&quot;</span><span class="p">,</span>
     <span class="s2">&quot;RaySceneDescription&quot;</span><span class="p">,</span>
     <span class="s2">&quot;RayGeometryState&quot;</span><span class="p">,</span>
-    <span class="s2">&quot;RaySiteFrameDescription&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;SiteFrameDescription&quot;</span><span class="p">,</span>
     <span class="s2">&quot;RenderClosedError&quot;</span><span class="p">,</span>
     <span class="s2">&quot;RootStateLayout&quot;</span><span class="p">,</span>
     <span class="s2">&quot;SceneResetRequest&quot;</span><span class="p">,</span>
@@ -798,25 +799,6 @@
 <span class="p">]</span>
 
 
-<span class="n">_TENSOR_DEVICE_LABEL</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">&quot;^(cpu|cuda)(?::([0-9]+))?$&quot;</span><span class="p">)</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">_tensor_device_parts</span><span class="p">(</span><span class="n">label</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">context</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]:</span>
-    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">label</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">context</span><span class="si">}</span><span class="s2"> Torch device label must be a string, got </span><span class="si">{</span><span class="n">label</span><span class="si">!r}</span><span class="s2">&quot;</span><span class="p">)</span>
-    <span class="n">match</span> <span class="o">=</span> <span class="n">_TENSOR_DEVICE_LABEL</span><span class="o">.</span><span class="n">fullmatch</span><span class="p">(</span><span class="n">label</span><span class="o">.</span><span class="n">strip</span><span class="p">())</span>
-    <span class="k">if</span> <span class="n">match</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">context</span><span class="si">}</span><span class="s2"> Torch device label must be &#39;cpu&#39;, &#39;cuda&#39;, or &#39;cuda:&lt;index&gt;&#39;; got </span><span class="si">{</span><span class="n">label</span><span class="si">!r}</span><span class="s2">&quot;</span>
-        <span class="p">)</span>
-    <span class="n">family</span><span class="p">,</span> <span class="n">raw_index</span> <span class="o">=</span> <span class="n">match</span><span class="o">.</span><span class="n">groups</span><span class="p">()</span>
-    <span class="k">if</span> <span class="n">family</span> <span class="o">==</span> <span class="s2">&quot;cpu&quot;</span> <span class="ow">and</span> <span class="n">raw_index</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">context</span><span class="si">}</span><span class="s2"> Torch device label must be &#39;cpu&#39;, &#39;cuda&#39;, or &#39;cuda:&lt;index&gt;&#39;; got </span><span class="si">{</span><span class="n">label</span><span class="si">!r}</span><span class="s2">&quot;</span>
-        <span class="p">)</span>
-    <span class="k">return</span> <span class="n">family</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="n">raw_index</span><span class="p">)</span> <span class="k">if</span> <span class="n">raw_index</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="kc">None</span>
-
-
 <span class="k">def</span><span class="w"> </span><span class="nf">torch_device_matches</span><span class="p">(</span>
     <span class="n">accepted_devices</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span>
     <span class="n">requested_device</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
@@ -834,9 +816,7 @@
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="k">try</span><span class="p">:</span>
-        <span class="n">requested_family</span><span class="p">,</span> <span class="n">requested_index</span> <span class="o">=</span> <span class="n">_tensor_device_parts</span><span class="p">(</span>
-            <span class="nb">str</span><span class="p">(</span><span class="n">requested_device</span><span class="p">),</span> <span class="n">context</span><span class="o">=</span><span class="s2">&quot;requested&quot;</span>
-        <span class="p">)</span>
+        <span class="n">requested_family</span><span class="p">,</span> <span class="n">requested_index</span> <span class="o">=</span> <span class="n">tensor_device_parts</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">requested_device</span><span class="p">))</span>
     <span class="k">except</span> <span class="ne">ValueError</span><span class="p">:</span>
         <span class="k">return</span> <span class="kc">False</span>
     <span class="k">if</span> <span class="n">current_device</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">current_device</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">:</span>
@@ -844,7 +824,7 @@
 
     <span class="n">resolved_index</span> <span class="o">=</span> <span class="n">requested_index</span> <span class="k">if</span> <span class="n">requested_index</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">current_device</span>
     <span class="k">for</span> <span class="n">accepted</span> <span class="ow">in</span> <span class="n">accepted_devices</span><span class="p">:</span>
-        <span class="n">accepted_family</span><span class="p">,</span> <span class="n">accepted_index</span> <span class="o">=</span> <span class="n">_tensor_device_parts</span><span class="p">(</span><span class="n">accepted</span><span class="p">,</span> <span class="n">context</span><span class="o">=</span><span class="s2">&quot;accepted&quot;</span><span class="p">)</span>
+        <span class="n">accepted_family</span><span class="p">,</span> <span class="n">accepted_index</span> <span class="o">=</span> <span class="n">tensor_device_parts</span><span class="p">(</span><span class="n">accepted</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">accepted_family</span> <span class="o">!=</span> <span class="n">requested_family</span><span class="p">:</span>
             <span class="k">continue</span>
         <span class="k">if</span> <span class="n">accepted_index</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">accepted_index</span> <span class="o">==</span> <span class="n">resolved_index</span><span class="p">:</span>
@@ -1108,10 +1088,7 @@
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                 <span class="s2">&quot;packed host bridge requires in-process HOST_BRIDGE with a HOST_BRIDGE data plane&quot;</span>
             <span class="p">)</span>
-        <span class="k">for</span> <span class="n">device</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">torch_devices</span><span class="p">:</span>
-            <span class="n">_tensor_device_parts</span><span class="p">(</span><span class="n">device</span><span class="p">,</span> <span class="n">context</span><span class="o">=</span><span class="s2">&quot;declared&quot;</span><span class="p">)</span>
-        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="nb">set</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">torch_devices</span><span class="p">))</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">torch_devices</span><span class="p">):</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;tensor Torch devices must be unique&quot;</span><span class="p">)</span>
+        <span class="n">require_device_declarations</span><span class="p">(</span><span class="s2">&quot;tensor&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">torch_devices</span><span class="p">)</span>
 
 
 <span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
@@ -2124,9 +2101,45 @@
 
 <div class="viewcode-block" id="SimBackend.get_ray_site_frames">
 <a class="viewcode-back" href="../../../api_reference/base/index.html#unisim.backend.base.SimBackend.get_ray_site_frames">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">get_ray_site_frames</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">site_names</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">RaySiteFrameDescription</span><span class="p">,</span> <span class="o">...</span><span class="p">]:</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">get_ray_site_frames</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">site_names</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">SiteFrameDescription</span><span class="p">,</span> <span class="o">...</span><span class="p">]:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Return detached site-to-body transforms for ray sensor frames.&quot;&quot;&quot;</span>
         <span class="k">raise</span> <span class="ne">NotImplementedError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">backend_type</span><span class="si">}</span><span class="s2"> does not expose ray site frames&quot;</span><span class="p">)</span></div>
+
+
+<div class="viewcode-block" id="SimBackend.get_render_scene_description">
+<a class="viewcode-back" href="../../../api_reference/base/index.html#unisim.backend.base.SimBackend.get_render_scene_description">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">get_render_scene_description</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="o">*</span><span class="p">,</span>
+        <span class="n">visual_groups</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span>
+        <span class="n">textures</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;reject&quot;</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">RenderSceneDescription</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Return the detached canonical visual scene of the backend.</span>
+
+<span class="sd">        This is a cold-path projection of the visual geometry that every</span>
+<span class="sd">        environment shares. It never returns a native model or a</span>
+<span class="sd">        renderer-private asset. ``visual_groups`` selects the geom groups</span>
+<span class="sd">        that are visible and ``textures`` is ``&quot;reject&quot;`` or</span>
+<span class="sd">        ``&quot;base_color&quot;`` (flatten textures to their material color and record</span>
+<span class="sd">        the approximation). The default fails closed; adapters that cannot</span>
+<span class="sd">        prove that one scene describes every environment must do the same</span>
+<span class="sd">        rather than return a partial or per-environment scene.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">raise</span> <span class="ne">NotImplementedError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">backend_type</span><span class="si">}</span><span class="s2"> does not expose a render scene&quot;</span><span class="p">)</span></div>
+
+
+<div class="viewcode-block" id="SimBackend.get_render_cameras">
+<a class="viewcode-back" href="../../../api_reference/base/index.html#unisim.backend.base.SimBackend.get_render_cameras">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">get_render_cameras</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">camera_names</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span>
+        <span class="o">*</span><span class="p">,</span>
+        <span class="n">width</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+        <span class="n">height</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+        <span class="n">far</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">50.0</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">CameraSpec</span><span class="p">,</span> <span class="o">...</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Return detached public specs for named fixed cameras.&quot;&quot;&quot;</span>
+        <span class="k">raise</span> <span class="ne">NotImplementedError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">backend_type</span><span class="si">}</span><span class="s2"> does not expose render cameras&quot;</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="SimBackend.get_entity_names">
