@@ -581,7 +581,10 @@
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
+<span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypeVar</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
 
 <span class="n">T</span> <span class="o">=</span> <span class="n">TypeVar</span><span class="p">(</span><span class="s2">&quot;T&quot;</span><span class="p">)</span>
 
@@ -607,6 +610,59 @@
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">obs_dim</span> <span class="o">=</span> <span class="n">obs_groups_spec</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;obs&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">obs_dim</span><span class="p">,</span> <span class="n">obs_groups_spec</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;critic&quot;</span><span class="p">,</span> <span class="n">obs_dim</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="ImageTermLayout">
+<a class="viewcode-back" href="../../../../api_reference/base/_autosummary/unilab.base.contracts.observations.ImageTermLayout.html#unilab.base.contracts.ImageTermLayout">[docs]</a>
+<span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">ImageTermLayout</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Where one image observation term sits inside its flattened group.</span>
+
+<span class="sd">    Observation groups stay flat ``(num_envs, dim)`` vectors. An image term</span>
+<span class="sd">    occupies the columns ``[offset, offset + size)`` of its group and holds</span>
+<span class="sd">    ``history_length`` consecutive frames, oldest first. One frame is a</span>
+<span class="sd">    row-major ``(height, width, channels)`` image with channels in term order</span>
+<span class="sd">    (RGB, then depth when the term appends it). ``shape`` is the channel-first</span>
+<span class="sd">    ``(channels, height, width)`` of one frame.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Term name inside its observation group.&quot;&quot;&quot;</span>
+    <span class="n">offset</span><span class="p">:</span> <span class="nb">int</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;First column of the term in the flattened group vector.&quot;&quot;&quot;</span>
+    <span class="n">shape</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;``(channels, height, width)`` of one frame.&quot;&quot;&quot;</span>
+    <span class="n">history_length</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Number of stacked frames; greater than one is a frame stack.&quot;&quot;&quot;</span>
+
+    <span class="nd">@property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">size</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Number of group columns the term occupies.&quot;&quot;&quot;</span>
+        <span class="n">channels</span><span class="p">,</span> <span class="n">height</span><span class="p">,</span> <span class="n">width</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">shape</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">history_length</span> <span class="o">*</span> <span class="n">channels</span> <span class="o">*</span> <span class="n">height</span> <span class="o">*</span> <span class="n">width</span></div>
+
+
+
+<div class="viewcode-block" id="image_from_flat">
+<a class="viewcode-back" href="../../../../api_reference/base/_autosummary/unilab.base.contracts.observations.image_from_flat.html#unilab.base.contracts.image_from_flat">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">image_from_flat</span><span class="p">(</span><span class="n">values</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">,</span> <span class="n">layout</span><span class="p">:</span> <span class="n">ImageTermLayout</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Return one image term of a flattened group as ``(batch, channels, height, width)``.</span>
+
+<span class="sd">    ``values`` is the ``(num_envs, dim)`` group tensor. The result is</span>
+<span class="sd">    channel-first and stacks a frame history along the channel axis oldest</span>
+<span class="sd">    frame first, so channel ``frame * channels + channel`` is ``channel`` of</span>
+<span class="sd">    frame ``frame``. A single-frame image is a view of ``values``; a frame</span>
+<span class="sd">    stack is a fresh tensor.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">channels</span><span class="p">,</span> <span class="n">height</span><span class="p">,</span> <span class="n">width</span> <span class="o">=</span> <span class="n">layout</span><span class="o">.</span><span class="n">shape</span>
+    <span class="n">frames</span> <span class="o">=</span> <span class="n">values</span><span class="p">[:,</span> <span class="n">layout</span><span class="o">.</span><span class="n">offset</span> <span class="p">:</span> <span class="n">layout</span><span class="o">.</span><span class="n">offset</span> <span class="o">+</span> <span class="n">layout</span><span class="o">.</span><span class="n">size</span><span class="p">]</span>
+    <span class="k">if</span> <span class="n">layout</span><span class="o">.</span><span class="n">history_length</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">frames</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="n">height</span><span class="p">,</span> <span class="n">width</span><span class="p">,</span> <span class="n">channels</span><span class="p">)</span><span class="o">.</span><span class="n">permute</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+    <span class="n">stacked</span> <span class="o">=</span> <span class="n">frames</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="n">layout</span><span class="o">.</span><span class="n">history_length</span><span class="p">,</span> <span class="n">height</span><span class="p">,</span> <span class="n">width</span><span class="p">,</span> <span class="n">channels</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">stacked</span><span class="o">.</span><span class="n">permute</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span>
+        <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="n">layout</span><span class="o">.</span><span class="n">history_length</span> <span class="o">*</span> <span class="n">channels</span><span class="p">,</span> <span class="n">height</span><span class="p">,</span> <span class="n">width</span>
+    <span class="p">)</span></div>
 
 </pre></div>
         </article>

@@ -1169,10 +1169,20 @@
     <span class="n">guard_algo_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">log</span><span class="p">:</span> <span class="n">LogFn</span> <span class="o">=</span> <span class="nb">print</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">RslRlPlaybackSession</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Create a playback session and load the selected policy checkpoint.&quot;&quot;&quot;</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Create a playback session and load the selected policy checkpoint.</span>
+
+<span class="sd">    ``wrapper_cls`` is called with ``device`` and ``policy_obs_mode`` and, when</span>
+<span class="sd">    the configured actor or critic consumes image-shaped observation groups,</span>
+<span class="sd">    with ``image_obs_models`` as well.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">rsl_rl.runners</span><span class="w"> </span><span class="kn">import</span> <span class="n">OnPolicyRunner</span>
 
-    <span class="kn">from</span><span class="w"> </span><span class="nn">unilab.rl</span><span class="w"> </span><span class="kn">import</span> <span class="n">RslRlVecEnvAdapter</span><span class="p">,</span> <span class="n">get_policy_obs_dims</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">unilab.rl</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+        <span class="n">ImageObsModels</span><span class="p">,</span>
+        <span class="n">RslRlVecEnvAdapter</span><span class="p">,</span>
+        <span class="n">get_policy_obs_dims</span><span class="p">,</span>
+        <span class="n">resolve_image_obs_models</span><span class="p">,</span>
+    <span class="p">)</span>
 
     <span class="k">if</span> <span class="n">wrapper_cls</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">wrapper_cls</span> <span class="o">=</span> <span class="n">RslRlVecEnvAdapter</span>
@@ -1205,24 +1215,35 @@
     <span class="n">env</span> <span class="o">=</span> <span class="n">env_factory</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">playback_cfg</span><span class="o">.</span><span class="n">num_envs</span><span class="p">))</span>
     <span class="k">if</span> <span class="n">env</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="s2">&quot;Playback env factory did not return an environment.&quot;</span><span class="p">)</span>
+    <span class="n">image_obs_models</span> <span class="o">=</span> <span class="n">resolve_image_obs_models</span><span class="p">(</span><span class="n">algo_config</span><span class="p">)</span>
     <span class="n">actor_obs_dim</span><span class="p">,</span> <span class="n">flat_obs_dim</span> <span class="o">=</span> <span class="n">policy_obs_dims_getter</span><span class="p">(</span><span class="n">env</span><span class="o">.</span><span class="n">obs_groups_spec</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">playback_cfg</span><span class="o">.</span><span class="n">action_mode</span> <span class="o">==</span> <span class="s2">&quot;policy&quot;</span><span class="p">:</span>
         <span class="k">if</span> <span class="n">policy_obs_mode</span> <span class="o">==</span> <span class="s2">&quot;auto&quot;</span> <span class="ow">and</span> <span class="n">checkpoint_path</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="n">ckpt_dim</span> <span class="o">=</span> <span class="n">checkpoint_input_dim_reader</span><span class="p">(</span><span class="n">checkpoint_path</span><span class="p">)</span>
-            <span class="k">if</span> <span class="n">ckpt_dim</span> <span class="o">==</span> <span class="n">actor_obs_dim</span><span class="p">:</span>
-                <span class="n">policy_obs_mode</span> <span class="o">=</span> <span class="s2">&quot;actor&quot;</span>
-            <span class="k">elif</span> <span class="n">ckpt_dim</span> <span class="o">==</span> <span class="n">flat_obs_dim</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">image_obs_models</span><span class="o">.</span><span class="n">actor</span><span class="p">:</span>
+                <span class="c1"># An image-consuming actor mixes its CNN latent into the MLP</span>
+                <span class="c1"># input, so the checkpoint MLP width is not an observation dim.</span>
                 <span class="n">policy_obs_mode</span> <span class="o">=</span> <span class="s2">&quot;flat&quot;</span>
-            <span class="k">elif</span> <span class="n">ckpt_dim</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span>
-                    <span class="s2">&quot;Checkpoint actor input dim mismatch: &quot;</span>
-                    <span class="sa">f</span><span class="s2">&quot;ckpt=</span><span class="si">{</span><span class="n">ckpt_dim</span><span class="si">}</span><span class="s2">, actor_obs=</span><span class="si">{</span><span class="n">actor_obs_dim</span><span class="si">}</span><span class="s2">, flat_obs=</span><span class="si">{</span><span class="n">flat_obs_dim</span><span class="si">}</span><span class="s2">. &quot;</span>
-                    <span class="s2">&quot;Please pass --policy_obs_mode actor|flat explicitly if needed.&quot;</span>
-                <span class="p">)</span>
             <span class="k">else</span><span class="p">:</span>
-                <span class="n">policy_obs_mode</span> <span class="o">=</span> <span class="s2">&quot;flat&quot;</span>
+                <span class="n">ckpt_dim</span> <span class="o">=</span> <span class="n">checkpoint_input_dim_reader</span><span class="p">(</span><span class="n">checkpoint_path</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">ckpt_dim</span> <span class="o">==</span> <span class="n">actor_obs_dim</span><span class="p">:</span>
+                    <span class="n">policy_obs_mode</span> <span class="o">=</span> <span class="s2">&quot;actor&quot;</span>
+                <span class="k">elif</span> <span class="n">ckpt_dim</span> <span class="o">==</span> <span class="n">flat_obs_dim</span><span class="p">:</span>
+                    <span class="n">policy_obs_mode</span> <span class="o">=</span> <span class="s2">&quot;flat&quot;</span>
+                <span class="k">elif</span> <span class="n">ckpt_dim</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span>
+                        <span class="s2">&quot;Checkpoint actor input dim mismatch: &quot;</span>
+                        <span class="sa">f</span><span class="s2">&quot;ckpt=</span><span class="si">{</span><span class="n">ckpt_dim</span><span class="si">}</span><span class="s2">, actor_obs=</span><span class="si">{</span><span class="n">actor_obs_dim</span><span class="si">}</span><span class="s2">, flat_obs=</span><span class="si">{</span><span class="n">flat_obs_dim</span><span class="si">}</span><span class="s2">. &quot;</span>
+                        <span class="s2">&quot;Please pass --policy_obs_mode actor|flat explicitly if needed.&quot;</span>
+                    <span class="p">)</span>
+                <span class="k">else</span><span class="p">:</span>
+                    <span class="n">policy_obs_mode</span> <span class="o">=</span> <span class="s2">&quot;flat&quot;</span>
 
-    <span class="n">wrapped_env</span> <span class="o">=</span> <span class="n">wrapper_cls</span><span class="p">(</span><span class="n">env</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="n">device_name</span><span class="p">,</span> <span class="n">policy_obs_mode</span><span class="o">=</span><span class="n">policy_obs_mode</span><span class="p">)</span>
+    <span class="c1"># A wrapper built for an image-consuming model must split the image groups;</span>
+    <span class="c1"># wrappers of plain-vector configurations keep their two-argument call.</span>
+    <span class="n">wrapper_kwargs</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;device&quot;</span><span class="p">:</span> <span class="n">device_name</span><span class="p">,</span> <span class="s2">&quot;policy_obs_mode&quot;</span><span class="p">:</span> <span class="n">policy_obs_mode</span><span class="p">}</span>
+    <span class="k">if</span> <span class="n">image_obs_models</span> <span class="o">!=</span> <span class="n">ImageObsModels</span><span class="p">():</span>
+        <span class="n">wrapper_kwargs</span><span class="p">[</span><span class="s2">&quot;image_obs_models&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">image_obs_models</span>
+    <span class="n">wrapped_env</span> <span class="o">=</span> <span class="n">wrapper_cls</span><span class="p">(</span><span class="n">env</span><span class="p">,</span> <span class="o">**</span><span class="n">wrapper_kwargs</span><span class="p">)</span>
     <span class="n">log</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Policy obs mode: </span><span class="si">{</span><span class="n">policy_obs_mode</span><span class="si">}</span><span class="s2"> (actor_obs=</span><span class="si">{</span><span class="n">actor_obs_dim</span><span class="si">}</span><span class="s2">, flat_obs=</span><span class="si">{</span><span class="n">flat_obs_dim</span><span class="si">}</span><span class="s2">)&quot;</span><span class="p">)</span>
 
     <span class="n">train_cfg</span> <span class="o">=</span> <span class="n">copy</span><span class="o">.</span><span class="n">deepcopy</span><span class="p">(</span><span class="n">algo_config</span><span class="p">)</span>
