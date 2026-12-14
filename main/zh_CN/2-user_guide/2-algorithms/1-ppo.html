@@ -273,6 +273,7 @@
 <li class="toctree-l2 has-children"><a class="reference internal" href="../4-tasks/0-index.html">任务</a><input aria-label="Toggle navigation of 任务" class="toctree-checkbox" id="toctree-checkbox-28" name="toctree-checkbox-28" role="switch" type="checkbox"/><label for="toctree-checkbox-28"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l3"><a class="reference internal" href="../4-tasks/1-locomotion.html">运动任务</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../4-tasks/2-motion_tracking.html">动作追踪</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../4-tasks/3-manipulation.html">操作</a></li>
 </ul>
 </li>
 <li class="toctree-l2 has-children"><a class="reference internal" href="../5-domain_randomization/0-index.html">域随机化</a><input aria-label="Toggle navigation of 域随机化" class="toctree-checkbox" id="toctree-checkbox-29" name="toctree-checkbox-29" role="switch" type="checkbox"/><label for="toctree-checkbox-29"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
@@ -479,9 +480,66 @@ uv<span class="w"> </span>run<span class="w"> </span>train<span class="w"> </spa
 </div>
 <p>日志按 <code class="docutils literal notranslate"><span class="pre">algo.algo_log_name</span></code> 分组；<code class="docutils literal notranslate"><span class="pre">src/unilab/conf/ppo/config.yaml</span></code> 中的默认值为
 <code class="docutils literal notranslate"><span class="pre">rsl_rl_ppo</span></code>。</p>
-</section>
 <section id="id2">
-<h2>单机多卡训练<a class="headerlink" href="#id2" title="Link to this heading">¶</a></h2>
+<h3>回合报告、无渲染评估与录制上限<a class="headerlink" href="#id2" title="Link to this heading">¶</a></h3>
+<p>playback 会收集 Manager-Based env 发布的各 termination term 回合计数
+（<code class="docutils literal notranslate"><span class="pre">Episode_Termination/&lt;term&gt;</span></code>）与回合指标（<code class="docutils literal notranslate"><span class="pre">Episode_Metrics/&lt;name&gt;</span></code>）。playback
+结束后，<code class="docutils literal notranslate"><span class="pre">train</span></code> 和 <code class="docutils literal notranslate"><span class="pre">eval</span></code> 把它们打印为回合报告，并在 checkpoint 旁保存为
+<code class="docutils literal notranslate"><span class="pre">play_episode_report.json</span></code>。只统计已完结的回合。</p>
+<ul class="simple">
+<li><p>在 <code class="docutils literal notranslate"><span class="pre">eval</span></code> 下使用 <code class="docutils literal notranslate"><span class="pre">--render-mode</span> <span class="pre">none</span></code> 无需渲染器即可评估。策略以确定性动作在
+<code class="docutils literal notranslate"><span class="pre">training.play_env_num</span></code> 个环境上运行 <code class="docutils literal notranslate"><span class="pre">training.play_steps</span></code> 步，只写出报告。
+大样本成功率统计请使用这种方式。若要每个环境恰好一个回合，把
+<code class="docutils literal notranslate"><span class="pre">training.play_steps</span></code> 设为略高于单个回合的步数上限。</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">--render-mode</span> <span class="pre">record</span></code> 把 <code class="docutils literal notranslate"><span class="pre">training.play_env_num</span></code> 个环境录制为视频，写入运行
+目录。一次录制最多显示 64 个环境；更大的网格会在任何渲染开始前失败，错误信息
+会指出 <code class="docutils literal notranslate"><span class="pre">training.play_env_num</span></code> 与 <code class="docutils literal notranslate"><span class="pre">training.play_render_mode</span></code>。</p></li>
+</ul>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>run<span class="w"> </span><span class="nb">eval</span><span class="w"> </span>--algo<span class="w"> </span>ppo<span class="w"> </span>--task<span class="w"> </span>go2_joystick_flat<span class="w"> </span>--sim<span class="w"> </span>mujoco<span class="w"> </span>--load-run<span class="w"> </span>-1<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--render-mode<span class="w"> </span>none<span class="w"> </span>training.play_env_num<span class="o">=</span><span class="m">1024</span><span class="w"> </span>training.play_steps<span class="o">=</span><span class="m">200</span>
+</pre></div>
+</div>
+</section>
+<section id="id3">
+<h3>在达到成功标准时停止<a class="headerlink" href="#id3" title="Link to this heading">¶</a></h3>
+<p>固定的步数预算会让训练在策略已经达到任务的成功标准之后继续运行。
+<code class="docutils literal notranslate"><span class="pre">training.stop_on_success</span></code> 让训练在达到标准时结束；<code class="docutils literal notranslate"><span class="pre">algo.max_iterations</span></code> 与
+<code class="docutils literal notranslate"><span class="pre">training.num_timesteps</span></code> 仍然是上限。<code class="docutils literal notranslate"><span class="pre">franka_pick_cube_vision</span></code> owner 的设置如下：</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">training</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">stop_on_success</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">success_metric</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">floor_start_success</span><span class="w">  </span><span class="c1"># 必填：reduce 为 last 的回合指标</span>
+<span class="w">    </span><span class="nt">cohort_metric</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">bootstrapped</span><span class="w">          </span><span class="c1"># 可选：在标准不计入的行上为 1.0</span>
+<span class="w">    </span><span class="nt">threshold</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.99</span><span class="w">                      </span><span class="c1"># 结束训练的 cohort 成功率</span>
+<span class="w">    </span><span class="nt">warmup_iterations</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">50</span><span class="w">                </span><span class="c1"># 第一次探测的迭代</span>
+<span class="w">    </span><span class="nt">interval</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">25</span><span class="w">                         </span><span class="c1"># 两次探测之间的迭代数</span>
+<span class="w">    </span><span class="nt">steps</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">40</span><span class="w">                            </span><span class="c1"># 初筛的控制步数</span>
+<span class="w">    </span><span class="nt">confirm_steps</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">210</span><span class="w">                   </span><span class="c1"># 可选，与 confirm_rate 成对：接近阈值的初筛延伸到的步数</span>
+<span class="w">    </span><span class="nt">confirm_rate</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.90</span><span class="w">                   </span><span class="c1"># 初筛成功率到此值以上即继续确认</span>
+</pre></div>
+</div>
+<p>从 <code class="docutils literal notranslate"><span class="pre">warmup_iterations</span></code> 起，每隔 <code class="docutils literal notranslate"><span class="pre">interval</span></code> 次迭代，runner 在某次迭代的第一个动作处
+暂停：重置环境，让确定性策略运行。每个环境开始一个回合；某一行的第一个探测回合以
+<code class="docutils literal notranslate"><span class="pre">success_metric</span></code> 置位结束时，该行计为成功。第一步上 <code class="docutils literal notranslate"><span class="pre">cohort_metric</span></code> 读数为 <code class="docutils literal notranslate"><span class="pre">1.0</span></code> 的行
+不计入分子和分母；不设 <code class="docutils literal notranslate"><span class="pre">cohort_metric</span></code> 时所有行都计入。探测结束时回合仍在进行的行不计
+为成功。</p>
+<p>初筛持续 <code class="docutils literal notranslate"><span class="pre">steps</span></code> 个控制步。不设 <code class="docutils literal notranslate"><span class="pre">confirm_steps</span></code> 时它就是整个探测。设置 <code class="docutils literal notranslate"><span class="pre">confirm_steps</span></code>
+与 <code class="docutils literal notranslate"><span class="pre">confirm_rate</span></code> 后，低于 <code class="docutils literal notranslate"><span class="pre">threshold</span></code> 但不低于 <code class="docutils literal notranslate"><span class="pre">confirm_rate</span></code> 的初筛会继续到
+<code class="docutils literal notranslate"><span class="pre">confirm_steps</span></code>，此时较晚成功的回合也计入，与完整的评估一致。把这个步数设为评估的步数：
+<code class="docutils literal notranslate"><span class="pre">franka_pick_cube_vision</span></code> 的评估运行 210 步。结论一旦确定探测立即结束：成功数达到阈值，
+或仍在运行的回合已无法弥补失败数，因此通过的探测很短。</p>
+<p>成功率达到 <code class="docutils literal notranslate"><span class="pre">threshold</span></code> 时，runner 保存最后一个已完成迭代的 checkpoint
+<code class="docutils literal notranslate"><span class="pre">model_&lt;iteration&gt;.pt</span></code> 并结束训练：<code class="docutils literal notranslate"><span class="pre">run_summary.json</span></code> 中写入
+<code class="docutils literal notranslate"><span class="pre">completion_reason:</span> <span class="pre">success_criterion_met</span></code> 与最后一次探测 <code class="docutils literal notranslate"><span class="pre">success_probe</span></code>（含其控制步数，
+以及在初筛之后继续确认时的初筛成功率），之后不再回放。每次探测都记录为 TensorBoard 标量
+<code class="docutils literal notranslate"><span class="pre">Train/success_probe_rate</span></code>，并在日志中打印一行。探测未通过时，训练从探测留下的状态继续；
+探测不产生训练数据，其回报不进入回合统计。</p>
+<p>默认值 <code class="docutils literal notranslate"><span class="pre">null</span></code> 保持步数预算。指标不存在，或其 <code class="docutils literal notranslate"><span class="pre">reduce</span></code> 不是 <code class="docutils literal notranslate"><span class="pre">last</span></code>，会在第一次迭代之前
+报错；只设 <code class="docutils literal notranslate"><span class="pre">confirm_steps</span></code> 而不设 <code class="docutils literal notranslate"><span class="pre">confirm_rate</span></code>、确认步数不长于初筛、或比率不在
+<code class="docutils literal notranslate"><span class="pre">(0,</span> <span class="pre">1]</span></code> 内，同样报错。该规则只支持单进程：与多于一个 rank 同时使用时，训练开始前即报错。</p>
+</section>
+</section>
+<section id="id4">
+<h2>单机多卡训练<a class="headerlink" href="#id4" title="Link to this heading">¶</a></h2>
 <p><code class="docutils literal notranslate"><span class="pre">CUDA_VISIBLE_DEVICES</span></code>（每个 rank 一项）打开 RSL-RL 的同步数据并行 PPO：</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nb">export</span><span class="w"> </span><span class="nv">CUDA_VISIBLE_DEVICES</span><span class="o">=</span>&lt;gpu-a&gt;,&lt;gpu-b&gt;
 uv<span class="w"> </span>run<span class="w"> </span>train<span class="w"> </span>--algo<span class="w"> </span>ppo<span class="w"> </span>--task<span class="w"> </span>go2_joystick_flat<span class="w"> </span>--sim<span class="w"> </span>mujoco<span class="w"> </span><span class="se">\</span>
@@ -521,8 +579,8 @@ episode 统计仍是 rank 0 的本地视角。</p>
 声明。launcher 设置 NCCL 兼容默认值 <code class="docutils literal notranslate"><span class="pre">NCCL_P2P_DISABLE=1</span></code>、
 <code class="docutils literal notranslate"><span class="pre">NCCL_SHM_DISABLE=1</span></code>，用户显式环境变量优先。</p>
 </section>
-<section id="id3">
-<h2>相机观测<a class="headerlink" href="#id3" title="Link to this heading">¶</a></h2>
+<section id="id5">
+<h2>相机观测<a class="headerlink" href="#id5" title="Link to this heading">¶</a></h2>
 <p>任务通过 <code class="docutils literal notranslate"><span class="pre">mdp.CameraImage</span></code> 把相机图像加入 observation group（参数与渲染器
 选择见 <a class="reference internal" href="../../5-reference/6-manager_terms/2-observations.html"><span class="doc">observation term</span></a>）：</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">env</span><span class="p">:</span>
@@ -563,16 +621,16 @@ actor 或 critic 仍读取展平后的像素，因此现有任务不受影响。
 <p>渲染器跟随 env 设备：CPU 上为 <code class="docutils literal notranslate"><span class="pre">fake</span></code>，CUDA 上为 <code class="docutils literal notranslate"><span class="pre">uniraster</span></code>（默认值；通过
 <code class="docutils literal notranslate"><span class="pre">render</span></code> extra 安装）。</p>
 </section>
-<section id="id4">
-<h2>配置参考<a class="headerlink" href="#id4" title="Link to this heading">¶</a></h2>
+<section id="id6">
+<h2>配置参考<a class="headerlink" href="#id6" title="Link to this heading">¶</a></h2>
 <p>默认值以 <code class="docutils literal notranslate"><span class="pre">src/unilab/conf/ppo/config.yaml</span></code> 为准；所有字段都可以在命令行上 override：</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>run<span class="w"> </span>train<span class="w"> </span>--algo<span class="w"> </span>ppo<span class="w"> </span>--task<span class="w"> </span>go2_joystick_flat<span class="w"> </span>--sim<span class="w"> </span>mujoco<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>algo.algorithm.lam<span class="o">=</span><span class="m">0</span>.92<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>algo.algorithm.entropy_coef<span class="o">=</span><span class="m">0</span>.005
 </pre></div>
 </div>
-<section id="id5">
-<h3>训练效率<a class="headerlink" href="#id5" title="Link to this heading">¶</a></h3>
+<section id="id7">
+<h3>训练效率<a class="headerlink" href="#id7" title="Link to this heading">¶</a></h3>
 <div class="table-wrapper colwidths-auto docutils container">
 <table class="docutils align-default">
 <thead>
@@ -632,8 +690,8 @@ actor 或 critic 仍读取展平后的像素，因此现有任务不受影响。
 </table>
 </div>
 </section>
-<section id="id6">
-<h3>策略性能<a class="headerlink" href="#id6" title="Link to this heading">¶</a></h3>
+<section id="id8">
+<h3>策略性能<a class="headerlink" href="#id8" title="Link to this heading">¶</a></h3>
 <div class="table-wrapper colwidths-auto docutils container">
 <table class="docutils align-default">
 <thead>
@@ -785,6 +843,11 @@ actor 或 critic 仍读取展平后的像素，因此现有任务不受影响。
 <td><p>null</p></td>
 <td><p>全局样本预算；设置后覆盖推导出的迭代数</p></td>
 </tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training.stop_on_success</span></code></p></td>
+<td><p>mapping / null</p></td>
+<td><p>null</p></td>
+<td><p>确定性探测通过某个成功指标时结束训练；<code class="docutils literal notranslate"><span class="pre">success_metric</span></code> 必填，其余键有默认值（见“在达到成功标准时停止”）</p></td>
+</tr>
 </tbody>
 </table>
 </div>
@@ -865,12 +928,16 @@ actor 或 critic 仍读取展平后的像素，因此现有任务不受影响。
             <ul>
 <li><a class="reference internal" href="#">PPO</a><ul>
 <li><a class="reference internal" href="#id1">快速开始</a></li>
-<li><a class="reference internal" href="#override">常用 Override</a></li>
-<li><a class="reference internal" href="#id2">单机多卡训练</a></li>
-<li><a class="reference internal" href="#id3">相机观测</a></li>
-<li><a class="reference internal" href="#id4">配置参考</a><ul>
-<li><a class="reference internal" href="#id5">训练效率</a></li>
-<li><a class="reference internal" href="#id6">策略性能</a></li>
+<li><a class="reference internal" href="#override">常用 Override</a><ul>
+<li><a class="reference internal" href="#id2">回合报告、无渲染评估与录制上限</a></li>
+<li><a class="reference internal" href="#id3">在达到成功标准时停止</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#id4">单机多卡训练</a></li>
+<li><a class="reference internal" href="#id5">相机观测</a></li>
+<li><a class="reference internal" href="#id6">配置参考</a><ul>
+<li><a class="reference internal" href="#id7">训练效率</a></li>
+<li><a class="reference internal" href="#id8">策略性能</a></li>
 <li><a class="reference internal" href="#training">训练运行（<code class="docutils literal notranslate"><span class="pre">training:</span></code> 段）</a></li>
 <li><a class="reference internal" href="#reward">Reward 权重</a></li>
 </ul>

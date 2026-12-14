@@ -274,6 +274,7 @@
 <li class="toctree-l2 has-children"><a class="reference internal" href="en/2-user_guide/4-tasks/0-index.html">Tasks</a><input aria-label="Toggle navigation of Tasks" class="toctree-checkbox" id="toctree-checkbox-7" name="toctree-checkbox-7" role="switch" type="checkbox"/><label for="toctree-checkbox-7"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l3"><a class="reference internal" href="en/2-user_guide/4-tasks/1-locomotion.html">Locomotion</a></li>
 <li class="toctree-l3"><a class="reference internal" href="en/2-user_guide/4-tasks/2-motion_tracking.html">Motion Tracking</a></li>
+<li class="toctree-l3"><a class="reference internal" href="en/2-user_guide/4-tasks/3-manipulation.html">Manipulation</a></li>
 </ul>
 </li>
 <li class="toctree-l2 has-children"><a class="reference internal" href="en/2-user_guide/5-domain_randomization/0-index.html">Domain Randomization</a><input aria-label="Toggle navigation of Domain Randomization" class="toctree-checkbox" id="toctree-checkbox-8" name="toctree-checkbox-8" role="switch" type="checkbox"/><label for="toctree-checkbox-8"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
@@ -490,6 +491,90 @@ z 深度通道。<code class="docutils literal notranslate"><span class="pre">re
 <code class="docutils literal notranslate"><span class="pre">rsl_rl.models.CNNModel</span></code>，<code class="docutils literal notranslate"><span class="pre">MLPModel</span></code> 策略仍读取展平后的像素
 （<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2727">#2727</a>、
 <a class="reference external" href="https://github.com/unilabsim/unisim/issues/614">unilabsim/unisim#614</a>）。</p></li>
+<li><p>Added the Franka pick-cube owners for the PPO entry point, a port of MuJoCo
+Playground’s <code class="docutils literal notranslate"><span class="pre">PandaPickCubeCartesian</span></code> on <code class="docutils literal notranslate"><span class="pre">mjwarp</span></code>: in <code class="docutils literal notranslate"><span class="pre">franka_pick_cube_state</span></code>
+the policy reads the joint state and the value function the box state as
+well, <code class="docutils literal notranslate"><span class="pre">franka_pick_cube_vision</span></code> reads one 64x64 RGB frame of the <code class="docutils literal notranslate"><span class="pre">front</span></code>
+camera and nothing else, and
+<code class="docutils literal notranslate"><span class="pre">franka_pick_cube_vision_privileged_critic</span></code> keeps the pixels-only policy
+with a value function over privileged state. The vision policy and value
+functions use the upstream network through
+<code class="docutils literal notranslate"><span class="pre">unilab.tasks.manipulation.franka.pixel_models.PixelModel</span></code>: two
+convolution blocks (16 filters at 5x5, then 32 at 3x3; stride 2, SAME
+padding, ELU, a 2x2 max pool) and a 128x128x128 swish MLP. The three owners
+train <code class="docutils literal notranslate"><span class="pre">algo.max_iterations:</span> <span class="pre">147</span></code> by default, 1,505,280 env steps (1.5M);
+upstream’s budget of 10M env steps is
+<code class="docutils literal notranslate"><span class="pre">training.stop_on_success=null</span> <span class="pre">algo.max_iterations=977</span></code>
+(<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2728">#2728</a>).</p></li>
+<li><p>新增 PPO 入口的 Franka 抓取方块 owner，即 MuJoCo Playground
+<code class="docutils literal notranslate"><span class="pre">PandaPickCubeCartesian</span></code> 在 <code class="docutils literal notranslate"><span class="pre">mjwarp</span></code> 上的移植：<code class="docutils literal notranslate"><span class="pre">franka_pick_cube_state</span></code>
+的策略读取关节状态，价值函数另读方块状态；<code class="docutils literal notranslate"><span class="pre">franka_pick_cube_vision</span></code> 只读取
+<code class="docutils literal notranslate"><span class="pre">front</span></code> 相机的一帧 64x64 RGB 图像；<code class="docutils literal notranslate"><span class="pre">franka_pick_cube_vision_privileged_critic</span></code>
+保留纯像素策略，并让价值函数读取特权状态。视觉策略与价值函数通过
+<code class="docutils literal notranslate"><span class="pre">unilab.tasks.manipulation.franka.pixel_models.PixelModel</span></code> 使用上游网络：
+两个卷积块（先 16 个 5x5 卷积核，再 32 个 3x3 卷积核；stride 2、SAME
+padding、ELU、2x2 max pool）和一个 128x128x128 的 swish MLP。三个 owner 默认训练
+<code class="docutils literal notranslate"><span class="pre">algo.max_iterations:</span> <span class="pre">147</span></code>，即 1,505,280 env steps（1.5M）；上游的 10M env steps 预算对应
+<code class="docutils literal notranslate"><span class="pre">training.stop_on_success=null</span> <span class="pre">algo.max_iterations=977</span></code>
+（<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2728">#2728</a>）。</p></li>
+<li><p>Added the completed-episode report of a PPO playback. The playback session
+accumulates the per-term episode counts and the episode metrics that a
+Manager-Based env publishes, and counts one episode per environment that
+reset, so an episode ended by two terms counts once; <code class="docutils literal notranslate"><span class="pre">train</span></code> and <code class="docutils literal notranslate"><span class="pre">eval</span></code>
+print the report after a recorded playback and store it beside the
+checkpoint as <code class="docutils literal notranslate"><span class="pre">play_episode_report.json</span></code>. <code class="docutils literal notranslate"><span class="pre">eval</span> <span class="pre">--render-mode</span> <span class="pre">none</span></code> records
+no video and opens no viewer (a pixel policy keeps rendering its camera
+observations): it rolls the policy out with deterministic actions over
+<code class="docutils literal notranslate"><span class="pre">training.play_env_num</span></code> environments for <code class="docutils literal notranslate"><span class="pre">training.play_steps</span></code> steps. The
+Franka owners report the success rate of floor-start and of bootstrapped
+episodes this way (<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2728">#2728</a>).</p></li>
+<li><p>新增 PPO playback 的完结回合报告。playback session 累积 Manager-Based env
+发布的各 termination term 回合计数与回合指标，并按复位的环境计数，同一回合被
+两个 term 结束时只计一次；<code class="docutils literal notranslate"><span class="pre">train</span></code> 和 <code class="docutils literal notranslate"><span class="pre">eval</span></code> 在录制 playback 之后打印该报告，
+并在 checkpoint 旁保存为 <code class="docutils literal notranslate"><span class="pre">play_episode_report.json</span></code>。<code class="docutils literal notranslate"><span class="pre">eval</span> <span class="pre">--render-mode</span> <span class="pre">none</span></code>
+不录制视频、不打开查看器（像素策略仍渲染其相机观测）即可评估：它以确定性
+动作让策略在 <code class="docutils literal notranslate"><span class="pre">training.play_env_num</span></code> 个环境上运行 <code class="docutils literal notranslate"><span class="pre">training.play_steps</span></code> 步。
+Franka owner 以此报告 floor-start 回合与 bootstrapped 回合的成功率
+（<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2728">#2728</a>）。</p></li>
+<li><p>Added a render-only visual twin for the <code class="docutils literal notranslate"><span class="pre">franka_pick_cube_vision</span></code> <code class="docutils literal notranslate"><span class="pre">mjwarp</span></code>
+owner. The camera image and the offline video render decimated copies of the
+Panda visual meshes (<code class="docutils literal notranslate"><span class="pre">scene_pick_cube_visual.xml</span></code>, about 20k triangles per arm
+instead of 135k) through <code class="docutils literal notranslate"><span class="pre">env.scene.visual_model_file</span></code>; physics keeps stepping
+<code class="docutils literal notranslate"><span class="pre">scene.model_file</span></code> with the original collision meshes.
+<code class="docutils literal notranslate"><span class="pre">scripts/tools/franka_visual_twin.py</span></code> regenerates the twin from the scene and
+the robot file, and <code class="docutils literal notranslate"><span class="pre">--decimate</span></code> the meshes from the hub copies after the
+plan <code class="docutils literal notranslate"><span class="pre">decimation_plan.json</span></code>, which records the triangle count, bounding box
+and SHA256 of every mesh; <code class="docutils literal notranslate"><span class="pre">--check</span></code> compares the files on disk with that
+list and needs no decimator
+(<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2728">#2728</a>).</p></li>
+<li><p>新增 <code class="docutils literal notranslate"><span class="pre">franka_pick_cube_vision</span></code> 的 <code class="docutils literal notranslate"><span class="pre">mjwarp</span></code> owner 的仅渲染视觉孪生场景。
+相机图像与离线视频通过 <code class="docutils literal notranslate"><span class="pre">env.scene.visual_model_file</span></code> 渲染 Panda 视觉网格的
+精简副本（<code class="docutils literal notranslate"><span class="pre">scene_pick_cube_visual.xml</span></code>，每条机械臂约 2 万个三角形，原为
+13.5 万个）；物理仍步进 <code class="docutils literal notranslate"><span class="pre">scene.model_file</span></code>，碰撞网格保持原样。
+<code class="docutils literal notranslate"><span class="pre">scripts/tools/franka_visual_twin.py</span></code> 从场景文件与机器人文件重新生成该
+孪生场景；<code class="docutils literal notranslate"><span class="pre">--decimate</span></code> 按计划文件 <code class="docutils literal notranslate"><span class="pre">decimation_plan.json</span></code> 从 hub 上的原始
+网格重新生成精简网格，该文件记录每个网格的三角形数、包围盒与 SHA256；
+<code class="docutils literal notranslate"><span class="pre">--check</span></code> 把磁盘上的文件与该清单比对，不需要 decimator
+（<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2728">#2728</a>）。</p></li>
+<li><p>Added <code class="docutils literal notranslate"><span class="pre">tip_action_limit</span></code> to the Franka pick-cube action term
+(<code class="docutils literal notranslate"><span class="pre">CartesianIncrementActionCfg</span></code>). When it is a number, the two tip actions
+are clamped to the range from minus the limit to plus the limit before
+<code class="docutils literal notranslate"><span class="pre">action_scale</span></code> is applied; the gripper action is not clamped. <code class="docutils literal notranslate"><span class="pre">None</span></code>, the
+default, keeps the actions unbounded, so no owner changes. The key is not in
+the owner YAML and takes Hydra’s append form,
+<code class="docutils literal notranslate"><span class="pre">+env.actions.arm.tip_action_limit=1.0</span></code>. <code class="docutils literal notranslate"><span class="pre">1.0</span></code> is the range of upstream’s
+tanh-normal policy, but a clamp on this owner’s Gaussian is not that
+distribution: with it, two of three seeds reach at least 99.66 % floor-start
+success at the final checkpoint and the third does not learn
+(<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2728">#2728</a>).</p></li>
+<li><p>新增 Franka 抓取方块动作 term（<code class="docutils literal notranslate"><span class="pre">CartesianIncrementActionCfg</span></code>）的
+<code class="docutils literal notranslate"><span class="pre">tip_action_limit</span></code>。它为数时，两个手部动作在应用 <code class="docutils literal notranslate"><span class="pre">action_scale</span></code> 之前被限制在
+负该值到正该值的范围内；夹爪动作不受限制。默认值 <code class="docutils literal notranslate"><span class="pre">None</span></code> 保持动作无界，因此
+owner 不变。owner YAML 中没有这个键，因此使用 Hydra 的追加形式
+<code class="docutils literal notranslate"><span class="pre">+env.actions.arm.tip_action_limit=1.0</span></code>。<code class="docutils literal notranslate"><span class="pre">1.0</span></code> 是上游 tanh-normal 策略的范围，
+但加在本 owner 高斯分布上的限制不是那种分布：使用它时三个 seed 中有两个在最终
+checkpoint 上达到至少 99.66 % 的地面起点成功率，第三个没有学会
+（<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2728">#2728</a>）。</p></li>
 </ul>
 </section>
 <section id="removed">
@@ -575,6 +660,85 @@ tensor，host 在 close 时对其清零会失败。现在分配为普通 tensor�
 <section id="changed">
 <h3>Changed / 变更<a class="headerlink" href="#changed" title="Link to this heading">¶</a></h3>
 <ul class="simple">
+<li><p>The offline recording and the viewer of the Franka pick-cube tasks render a
+showcase scene after the look of the Isaac Lab lift task: a floor grid, an
+amber outline of every pick bay, a stand under the <code class="docutils literal notranslate"><span class="pre">front</span></code> camera, a riser
+with spare blocks, and a key light with shadows and a fill light. The
+decoration is a visual-only body in geom group 1 outside the view of the
+<code class="docutils literal notranslate"><span class="pre">front</span></code> camera, so the policy image does not change: on an RTX 4090 the
+difference between the images uniraster renders before and after lies within
+its own run-to-run jitter, and one batch render of 1024 rows takes 3.67 ms
+either way. The owners pin <code class="docutils literal notranslate"><span class="pre">training.render_spacing</span></code> to the 2 m tile of the
+decoration and set the recording camera to a front-right view from above
+(<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2728">#2728</a>).</p></li>
+<li><p>Franka pick-cube 任务的离线录制与查看器渲染带展示装饰的第三视角，参照 Isaac Lab lift
+任务的外观：地面网格线、每条抓取通道的琥珀色标线、<code class="docutils literal notranslate"><span class="pre">front</span></code> 相机下的支架、放有备用方块的
+低台，以及带阴影的主光和补光。装饰是 geom group 1 中位于 <code class="docutils literal notranslate"><span class="pre">front</span></code> 相机视野之外的纯视觉
+body，因此 policy 图像不变：在 RTX 4090 上，uniraster 渲染的改动前后图像的差异处于它自身
+连渲两次的抖动之内，1024 行的一批渲染前后都是 3.67 ms。各 owner 把
+<code class="docutils literal notranslate"><span class="pre">training.render_spacing</span></code> 固定为装饰的 2 m 瓦片，并把录制相机设为右前方俯视
+（<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2728">#2728</a>）。</p></li>
+<li><p>Added <code class="docutils literal notranslate"><span class="pre">training.stop_on_success</span></code> to the PPO entry point: a run ends when the
+deterministic policy passes a task’s success metric on a probe. From
+<code class="docutils literal notranslate"><span class="pre">warmup_iterations</span></code> on, every <code class="docutils literal notranslate"><span class="pre">interval</span></code> iterations, the policy rolls out on
+the training environments for a <code class="docutils literal notranslate"><span class="pre">steps</span></code>-step screen; a screen below
+<code class="docutils literal notranslate"><span class="pre">threshold</span></code> but at least <code class="docutils literal notranslate"><span class="pre">confirm_rate</span></code> goes on to <code class="docutils literal notranslate"><span class="pre">confirm_steps</span></code>, the
+horizon of the evaluation, so late successes count. A success rate of
+<code class="docutils literal notranslate"><span class="pre">threshold</span></code> over the rows an optional <code class="docutils literal notranslate"><span class="pre">cohort_metric</span></code> does not leave out
+saves <code class="docutils literal notranslate"><span class="pre">model_&lt;iteration&gt;.pt</span></code> and completes the run with
+<code class="docutils literal notranslate"><span class="pre">completion_reason:</span> <span class="pre">success_criterion_met</span></code>. <code class="docutils literal notranslate"><span class="pre">algo.max_iterations</span></code> stays the
+cap, <code class="docutils literal notranslate"><span class="pre">null</span></code> keeps the step budget, and the rule needs one process.
+<code class="docutils literal notranslate"><span class="pre">MetricsManager.step_values</span></code> exposes the per-environment value of one metric
+for the probe. The <code class="docutils literal notranslate"><span class="pre">franka_pick_cube_vision</span></code> owner stops at a floor-start
+success rate of 99 %: on an RTX 4090 four of five seeds met the criterion in
+54 s to 85 s instead of about 618 s for the 10M budget, and the fifth
+reached the default budget of 1.5M env steps without passing. Its vision
+encoder skips the empty padding of its first max-pool and applies ELU in
+place, which takes an iteration from 0.77 s to 0.71 s with an unchanged
+forward (<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2728">#2728</a>).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">franka_pick_cube_vision_privileged_critic</span></code> now renders the visual twin of the
+pixels-only owner instead of the Menagerie meshes, which make an iteration
+about three times slower, and trains on four epochs per batch instead of
+eight. With the stop rule it reaches the success criterion in 20 s to 44 s on
+an RTX 4090 (eight runs, median 32 s), against the roughly seven minutes that
+MuJoCo Playground’s vision notebook reports for its training
+(<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2728">#2728</a>).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">mdp.CameraImage</span></code> renders only the rows that a reset selects when
+<code class="docutils literal notranslate"><span class="pre">reset_render_max_envs</span></code> is set. The selected-row autoreset reads the camera
+term once more at the reset boundary of almost every control step, and that
+read rendered the whole batch again. On the Franka pick-cube vision task a
+control step of the training loop takes 20.4 ms instead of 26.2 ms with the
+pixels-only critic and 19.6 ms instead of 23.4 ms with the privileged one
+(same seed, renderer on and off). A larger reset, a full reset and a
+<code class="docutils literal notranslate"><span class="pre">ResetSelection</span></code> still render every row, and the reset-boundary image equals
+a full render bit for bit. A value of <code class="docutils literal notranslate"><span class="pre">num_envs</span></code> or more is cut to
+<code class="docutils literal notranslate"><span class="pre">num_envs</span> <span class="pre">-</span> <span class="pre">1</span></code>, so the 128 of the Franka vision owners also serves a
+playback of 16 envs (<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2728">#2728</a>).</p></li>
+<li><p>为 PPO 入口新增 <code class="docutils literal notranslate"><span class="pre">training.stop_on_success</span></code>：确定性策略在探测中通过任务的成功指标时，
+训练结束。从 <code class="docutils literal notranslate"><span class="pre">warmup_iterations</span></code> 起，每隔 <code class="docutils literal notranslate"><span class="pre">interval</span></code> 次迭代，策略在训练 env 上做一次
+<code class="docutils literal notranslate"><span class="pre">steps</span></code> 步的初筛；低于 <code class="docutils literal notranslate"><span class="pre">threshold</span></code> 但不低于 <code class="docutils literal notranslate"><span class="pre">confirm_rate</span></code> 的初筛继续到 <code class="docutils literal notranslate"><span class="pre">confirm_steps</span></code>
+（评估的步数），此时较晚成功的回合也计入。在可选的 <code class="docutils literal notranslate"><span class="pre">cohort_metric</span></code> 未排除的行上成功率达到
+<code class="docutils literal notranslate"><span class="pre">threshold</span></code> 时，保存 <code class="docutils literal notranslate"><span class="pre">model_&lt;iteration&gt;.pt</span></code>，并以 <code class="docutils literal notranslate"><span class="pre">completion_reason:</span> <span class="pre">success_criterion_met</span></code>
+结束训练。<code class="docutils literal notranslate"><span class="pre">algo.max_iterations</span></code> 仍是上限，<code class="docutils literal notranslate"><span class="pre">null</span></code> 保持步数预算，该规则只支持单进程。
+<code class="docutils literal notranslate"><span class="pre">MetricsManager.step_values</span></code> 为探测提供单个指标的逐 env 数值。
+<code class="docutils literal notranslate"><span class="pre">franka_pick_cube_vision</span></code> owner 在地面起点成功率达到 99 % 时停止：在 RTX 4090 上，
+五个 seed 中有四个在 54 s 到 85 s 达标，而 10M 预算约需 618 s；第五个跑完 1.5M
+env steps 的默认预算仍未达标。其视觉编码器不再补第一个 max-pool 的空 padding，
+并原地应用 ELU，一次迭代从 0.77 s 降到 0.71 s，前向不变
+（<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2728">#2728</a>）。</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">franka_pick_cube_vision_privileged_critic</span></code> 现在与纯像素 owner 一样渲染视觉孪生，而不是
+使一次迭代慢约三倍的 Menagerie 网格，并且每批数据训练 4 个 epoch 而不是 8 个。配合停止
+规则，它在 RTX 4090 上用 20 s 到 44 s 到达成功标准（八次训练，中位数 32 s）；
+MuJoCo Playground 的视觉 notebook 报告其训练约需七分钟
+（<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2728">#2728</a>）。</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">mdp.CameraImage</span></code> 在设置 <code class="docutils literal notranslate"><span class="pre">reset_render_max_envs</span></code> 时只渲染重置选中的行。选定行自动重置
+几乎在每个控制步都会在重置边界再读取一次相机 term，而这次读取此前会把整个批次再渲染
+一遍。在 Franka 抓取方块视觉任务上，训练回路的一个控制步在纯像素 critic 下为
+20.4 ms（不设时 26.2 ms），在特权 critic 下为 19.6 ms（不设时 23.4 ms；同一
+seed，渲染器开与关）。行数更多的重置、整批重置与 <code class="docutils literal notranslate"><span class="pre">ResetSelection</span></code> 仍渲染所有行，
+重置边界的图像与整批渲染逐位一致。不小于 <code class="docutils literal notranslate"><span class="pre">num_envs</span></code> 的取值会被截到
+<code class="docutils literal notranslate"><span class="pre">num_envs</span> <span class="pre">-</span> <span class="pre">1</span></code>，因此 Franka 视觉 owner 的 128 同样适用于 16 个 env 的 playback
+（<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2728">#2728</a>）。</p></li>
 <li><p>Updated the <code class="docutils literal notranslate"><span class="pre">unisim-core</span></code> pin from 2.9.3 to 2.10.0 in both dependency
 tracks (base, <code class="docutils literal notranslate"><span class="pre">motrix</span></code>, <code class="docutils literal notranslate"><span class="pre">mtxwarp</span></code>, and <code class="docutils literal notranslate"><span class="pre">superdex</span></code> extras in the default
 profile; base and <code class="docutils literal notranslate"><span class="pre">motrix</span></code> in the ROCm profile) and regenerated
@@ -618,6 +782,18 @@ unisim-core 2.10.0 的批量相机渲染器 <code class="docutils literal notran
 图像观测（<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2727">#2727</a>）；本次
 变更只添加依赖声明
 （<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2730">#2730</a>）。</p></li>
+<li><p>The sim2sim contract DENYLIST covers <code class="docutils literal notranslate"><span class="pre">algo.actor.class_name</span></code>,
+<code class="docutils literal notranslate"><span class="pre">algo.critic.class_name</span></code>, <code class="docutils literal notranslate"><span class="pre">algo.actor.activation</span></code> and
+<code class="docutils literal notranslate"><span class="pre">algo.critic.activation</span></code>. The model class and its activation define the
+network behind the checkpoint weights; a play config that changed either
+passed the check before. Runs trained before this change keep playing: the
+fields are compared when the training snapshot holds them
+(<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2728">#2728</a>).</p></li>
+<li><p>sim2sim 契约的 DENYLIST 现覆盖 <code class="docutils literal notranslate"><span class="pre">algo.actor.class_name</span></code>、
+<code class="docutils literal notranslate"><span class="pre">algo.critic.class_name</span></code>、<code class="docutils literal notranslate"><span class="pre">algo.actor.activation</span></code> 与 <code class="docutils literal notranslate"><span class="pre">algo.critic.activation</span></code>。
+模型类及其激活函数定义了 checkpoint 权重所属的网络，此前修改二者的 play
+配置能通过检查。在此之前训练的运行仍可播放：仅当训练快照含这些字段时才比较
+（<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2728">#2728</a>）。</p></li>
 <li><p>Moved the <code class="docutils literal notranslate"><span class="pre">unisim-core</span></code> requirement from the exact pin <code class="docutils literal notranslate"><span class="pre">==2.10.0</span></code> to the
 compatible release <code class="docutils literal notranslate"><span class="pre">~=2.10.1</span></code> (<code class="docutils literal notranslate"><span class="pre">&gt;=2.10.1,</span> <span class="pre">==2.10.*</span></code>) in both dependency
 tracks (base, <code class="docutils literal notranslate"><span class="pre">motrix</span></code>, <code class="docutils literal notranslate"><span class="pre">mtxwarp</span></code>, and <code class="docutils literal notranslate"><span class="pre">superdex</span></code> extras in the default
@@ -686,6 +862,63 @@ gate on the awaited step receipt (unilabsim/unisim#621)
 该门控；<code class="docutils literal notranslate"><span class="pre">unisim-core</span></code> 2.10.0 改为依据已 await 的 step receipt 放行
 （unilabsim/unisim#621）
 （<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2723">#2723</a>）。</p></li>
+<li><p>A recorded playback through the offline recorder now fails the command when
+it would show more than 64 environments (<code class="docutils literal notranslate"><span class="pre">unilab.base.base.MAX_RECORD_ENVS</span></code>).
+The offline recorder, which the backends without a native video capture such
+as <code class="docutils literal notranslate"><span class="pre">mjwarp</span></code> use, draws every environment into one 1280x720 MuJoCo scene and
+accepted any <code class="docutils literal notranslate"><span class="pre">training.play_env_num</span></code>; a recording of 1024 environments made
+its host unresponsive. <code class="docutils literal notranslate"><span class="pre">RecordGridError</span></code> names <code class="docutils literal notranslate"><span class="pre">training.play_env_num</span></code> and
+<code class="docutils literal notranslate"><span class="pre">training.play_render_mode</span></code> instead of ending as a warning; <code class="docutils literal notranslate"><span class="pre">SnapshotPlaybackSession</span></code>
+has the same limit, and a backend with a native video capture is not bounded
+(<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2728">#2728</a>).</p></li>
+<li><p>录制 playback 经离线录制器时，若环境数超过 64 个，现在使命令失败
+（<code class="docutils literal notranslate"><span class="pre">unilab.base.base.MAX_RECORD_ENVS</span></code>）。离线录制器（<code class="docutils literal notranslate"><span class="pre">mjwarp</span></code> 等没有原生视频
+采集的后端使用它）把所有环境画进同一个 1280x720 MuJoCo 场景，此前接受任意
+<code class="docutils literal notranslate"><span class="pre">training.play_env_num</span></code>；一次 1024 个环境的录制使其主机失去响应。
+<code class="docutils literal notranslate"><span class="pre">RecordGridError</span></code> 会指出 <code class="docutils literal notranslate"><span class="pre">training.play_env_num</span></code> 与 <code class="docutils literal notranslate"><span class="pre">training.play_render_mode</span></code>，
+而不再只以 warning 结束；<code class="docutils literal notranslate"><span class="pre">SnapshotPlaybackSession</span></code> 使用同一上限，有原生视频
+采集的后端不受此限制
+（<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2728">#2728</a>）。</p></li>
+<li><p>The Franka mesh directory stays out of the built package:
+<code class="docutils literal notranslate"><span class="pre">src/unilab/assets/robots/franka/assets/**</span></code> is excluded from the sdist and
+the wheel, including the decimated meshes of the visual twin
+(<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2728">#2728</a>).</p></li>
+<li><p>Franka 网格目录不再进入构建产物：<code class="docutils literal notranslate"><span class="pre">src/unilab/assets/robots/franka/assets/**</span></code>
+被 sdist 与 wheel 排除，视觉孪生场景的精简网格也在其中
+（<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2728">#2728</a>）。</p></li>
+<li><p>An evaluation that finished no longer fails when its report cannot be
+stored. <code class="docutils literal notranslate"><span class="pre">play_episode_report.json</span></code> is written beside the checkpoint; a log
+directory that cannot be written, or a session that cannot finish its
+report, prints a warning and leaves the printed report as the result
+(<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2728">#2728</a>).</p></li>
+<li><p>已完成的评估不再因报告无法保存而失败。<code class="docutils literal notranslate"><span class="pre">play_episode_report.json</span></code> 写入
+checkpoint 旁；日志目录不可写或 session 无法完成报告时，打印 warning，
+已打印的报告即为结果
+（<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2728">#2728</a>）。</p></li>
+<li><p>Site tensors of an entity that only declares pose packets, such as a robot
+observed by <code class="docutils literal notranslate"><span class="pre">mdp.CameraImage</span></code>, were read on the axis of the velocity
+packets. With a site on a moving body that indexed past the end of the
+narrower packet on <code class="docutils literal notranslate"><span class="pre">mjwarp</span></code> (a device-side assert on the <code class="docutils literal notranslate"><span class="pre">gripper</span></code> site).
+Each packet field now resolves its owning bodies on its own axis
+(<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2728">#2728</a>).</p></li>
+<li><p>仅声明位姿 packet 的实体（例如被 <code class="docutils literal notranslate"><span class="pre">mdp.CameraImage</span></code> 观测的机器人）的 site
+tensor 此前按速度 packet 的轴读取。当 site 位于运动刚体上时，在 <code class="docutils literal notranslate"><span class="pre">mjwarp</span></code>
+上会越过较窄 packet 的末尾（<code class="docutils literal notranslate"><span class="pre">gripper</span></code> site 触发 device-side assert）。现在
+每个 packet 字段都在自己的轴上解析所属刚体
+（<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2728">#2728</a>）。</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">unilab-pull-assets</span></code> and the asset resolvers now fail closed when a
+registered directory is not on the hub. <code class="docutils literal notranslate"><span class="pre">_resolve_snapshot_dir</span></code> returned
+after a download that wrote nothing, because a pattern that matches nothing
+on the hub raises nothing, so a robot that was registered but never uploaded
+pulled with exit code 0. The marker is now checked again after the download,
+and one <code class="docutils literal notranslate"><span class="pre">FileNotFoundError</span></code> names the directory, the repository and the
+robot or scene (<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2728">#2728</a>).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">unilab-pull-assets</span></code> 与 asset resolver 现在在已注册的目录不在 hub 上时 fail
+closed。<code class="docutils literal notranslate"><span class="pre">_resolve_snapshot_dir</span></code> 此前在什么也没写入的下载之后直接返回，因为在
+hub 上匹配不到任何文件的模式不会抛出异常，于是已注册但从未上传的机器人会以
+退出码 0 完成拉取。现在下载之后会再次检查标记文件，并抛出一个指明目录、仓库与
+机器人或场景的 <code class="docutils literal notranslate"><span class="pre">FileNotFoundError</span></code>
+（<a class="reference external" href="https://github.com/Motphys/UniLab/issues/2728">#2728</a>）。</p></li>
 </ul>
 </section>
 </section>

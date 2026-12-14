@@ -277,6 +277,7 @@
 <li class="toctree-l3 has-children"><a class="reference internal" href="../../../../en/2-user_guide/4-tasks/0-index.html">Tasks</a><input aria-label="Toggle navigation of Tasks" class="toctree-checkbox" id="toctree-checkbox-7" name="toctree-checkbox-7" role="switch" type="checkbox"/><label for="toctree-checkbox-7"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l4"><a class="reference internal" href="../../../../en/2-user_guide/4-tasks/1-locomotion.html">Locomotion</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../../../../en/2-user_guide/4-tasks/2-motion_tracking.html">Motion Tracking</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../../../../en/2-user_guide/4-tasks/3-manipulation.html">Manipulation</a></li>
 </ul>
 </li>
 <li class="toctree-l3 has-children"><a class="reference internal" href="../../../../en/2-user_guide/5-domain_randomization/0-index.html">Domain Randomization</a><input aria-label="Toggle navigation of Domain Randomization" class="toctree-checkbox" id="toctree-checkbox-8" name="toctree-checkbox-8" role="switch" type="checkbox"/><label for="toctree-checkbox-8"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
@@ -430,6 +431,7 @@
 <li class="toctree-l3 has-children"><a class="reference internal" href="../../../../zh_CN/2-user_guide/4-tasks/0-index.html">任务</a><input aria-label="Toggle navigation of 任务" class="toctree-checkbox" id="toctree-checkbox-28" name="toctree-checkbox-28" role="switch" type="checkbox"/><label for="toctree-checkbox-28"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l4"><a class="reference internal" href="../../../../zh_CN/2-user_guide/4-tasks/1-locomotion.html">运动任务</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../../../../zh_CN/2-user_guide/4-tasks/2-motion_tracking.html">动作追踪</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../../../../zh_CN/2-user_guide/4-tasks/3-manipulation.html">操作</a></li>
 </ul>
 </li>
 <li class="toctree-l3 has-children"><a class="reference internal" href="../../../../zh_CN/2-user_guide/5-domain_randomization/0-index.html">域随机化</a><input aria-label="Toggle navigation of 域随机化" class="toctree-checkbox" id="toctree-checkbox-29" name="toctree-checkbox-29" role="switch" type="checkbox"/><label for="toctree-checkbox-29"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
@@ -582,6 +584,7 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">unisim.backend.base</span><span class="w"> </span><span class="kn">import</span> <span class="n">torch_device_matches</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">unisim.errors</span><span class="w"> </span><span class="kn">import</span> <span class="n">BackendError</span><span class="p">,</span> <span class="n">OptionalDependencyError</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">unisim.perception.descriptors</span><span class="w"> </span><span class="kn">import</span> <span class="n">PoseTensorView</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">unilab.envs.mdp.full_scene_pose</span><span class="w"> </span><span class="kn">import</span> <span class="n">PoseSources</span><span class="p">,</span> <span class="n">gather_pose</span><span class="p">,</span> <span class="n">resolve_pose_sources</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">unilab.managers.manager_base</span><span class="w"> </span><span class="kn">import</span> <span class="n">ManagerTermBase</span><span class="p">,</span> <span class="n">ManagerTermBaseCfg</span>
@@ -602,6 +605,7 @@
         <span class="s2">&quot;textures&quot;</span><span class="p">,</span>
         <span class="s2">&quot;renderer&quot;</span><span class="p">,</span>
         <span class="s2">&quot;renderer_options&quot;</span><span class="p">,</span>
+        <span class="s2">&quot;reset_render_max_envs&quot;</span><span class="p">,</span>
     <span class="p">}</span>
 <span class="p">)</span>
 
@@ -648,6 +652,14 @@
 <span class="sd">    - ``renderer_options`` (``{}``): extra keyword arguments of the renderer</span>
 <span class="sd">      factory; ``num_envs``, ``num_cameras``, ``width`` and ``height`` are</span>
 <span class="sd">      owned by the term.</span>
+<span class="sd">    - ``reset_render_max_envs`` (``None``): size of a second renderer that</span>
+<span class="sd">      serves the reset boundary, with at most ``num_envs - 1`` rows. Every</span>
+<span class="sd">      per-step read renders all rows. When ``reset`` selected at most that many</span>
+<span class="sd">      rows and a full image is published, the next read renders only those rows</span>
+<span class="sd">      and every other row keeps its published image; a larger reset, a full</span>
+<span class="sd">      reset, or a ``ResetSelection`` renders all rows. The renderer must keep</span>
+<span class="sd">      the image of a row independent of the batch it is rendered in, as</span>
+<span class="sd">      ``uniraster`` does.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="c1"># Requests every entity&#39;s body pose in the packed read plan (pose only).</span>
@@ -710,18 +722,34 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">textures</span> <span class="o">=</span> <span class="n">textures</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">renderer</span> <span class="o">=</span> <span class="n">renderer</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">renderer_options</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">options</span><span class="p">)</span>
+        <span class="n">reset_render_max_envs</span> <span class="o">=</span> <span class="n">params</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;reset_render_max_envs&quot;</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">reset_render_max_envs</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">reset_render_max_envs</span> <span class="o">=</span> <span class="n">_positive_int</span><span class="p">(</span><span class="s2">&quot;reset_render_max_envs&quot;</span><span class="p">,</span> <span class="n">reset_render_max_envs</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">reset_render_max_envs</span> <span class="o">=</span> <span class="n">reset_render_max_envs</span>
+        <span class="c1"># A full reset renders every row through the main renderer, so the second</span>
+        <span class="c1"># renderer never needs more than num_envs - 1 rows: an owner&#39;s value carries</span>
+        <span class="c1"># over to a play run of fewer envs. One env has no partial reset.</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_reset_capacity</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="nb">min</span><span class="p">(</span><span class="n">reset_render_max_envs</span><span class="p">,</span> <span class="n">env</span><span class="o">.</span><span class="n">num_envs</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span> <span class="k">if</span> <span class="n">reset_render_max_envs</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="mi">0</span>
+        <span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">channels</span> <span class="o">=</span> <span class="mi">3</span> <span class="o">+</span> <span class="nb">int</span><span class="p">(</span><span class="n">depth</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">image_shape</span> <span class="o">=</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">channels</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">height</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">width</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">observation_width</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">channels</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">height</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">width</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_device</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">device</span><span class="p">(</span><span class="n">env</span><span class="o">.</span><span class="n">device</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_renderer</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_reset_renderer</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_reset_rows</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_published</span> <span class="o">=</span> <span class="kc">False</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_bound</span> <span class="o">=</span> <span class="kc">False</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_closed</span> <span class="o">=</span> <span class="kc">False</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_observation</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_pose_sources</span><span class="p">:</span> <span class="n">PoseSources</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_pose_body_names</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_pose_pos</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_pose_quat</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span></div>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_pose_quat</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_reset_index</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_reset_pose_pos</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_reset_pose_quat</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span></div>
 
 
 <div class="viewcode-block" id="CameraImage.bind_read_phase">
@@ -758,6 +786,21 @@
             <span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span>
             <span class="n">device</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_device</span><span class="p">,</span>
         <span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reset_renderer</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">assert</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reset_capacity</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_reset_index</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span>
+                <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_reset_capacity</span><span class="p">,),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">int64</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_device</span>
+            <span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_reset_pose_pos</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span>
+                <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_reset_capacity</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_pose_body_names</span><span class="p">),</span> <span class="mi">3</span><span class="p">),</span>
+                <span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span>
+                <span class="n">device</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_device</span><span class="p">,</span>
+            <span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_reset_pose_quat</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span>
+                <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_reset_capacity</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_pose_body_names</span><span class="p">),</span> <span class="mi">4</span><span class="p">),</span>
+                <span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span>
+                <span class="n">device</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_device</span><span class="p">,</span>
+            <span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_bound</span> <span class="o">=</span> <span class="kc">True</span></div>
 
 
@@ -791,9 +834,22 @@
                     <span class="s2">&quot;read; list these bodies in the entity body_names. Uncovered bodies: &quot;</span>
                     <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="nb">sorted</span><span class="p">(</span><span class="n">uncovered</span><span class="p">)</span><span class="si">}</span><span class="s2">&quot;</span>
                 <span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_renderer</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_create_bound_renderer</span><span class="p">(</span><span class="n">scene</span><span class="p">,</span> <span class="n">camera_spec</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_env</span><span class="o">.</span><span class="n">num_envs</span><span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reset_capacity</span><span class="p">:</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_reset_renderer</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_create_bound_renderer</span><span class="p">(</span>
+                    <span class="n">scene</span><span class="p">,</span> <span class="n">camera_spec</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reset_capacity</span>
+                <span class="p">)</span>
+            <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+                <span class="n">renderer</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_renderer</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_renderer</span><span class="p">,</span> <span class="kc">None</span>
+                <span class="n">renderer</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+                <span class="k">raise</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_create_bound_renderer</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">scene</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">camera_spec</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">num_envs</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Create one renderer of ``num_envs`` rows and negotiate, materialize, and bind it.&quot;&quot;&quot;</span>
         <span class="n">renderer</span> <span class="o">=</span> <span class="n">_create_batch_renderer</span><span class="p">(</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">renderer</span><span class="p">,</span>
-            <span class="n">num_envs</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_env</span><span class="o">.</span><span class="n">num_envs</span><span class="p">,</span>
+            <span class="n">num_envs</span><span class="o">=</span><span class="n">num_envs</span><span class="p">,</span>
             <span class="n">num_cameras</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
             <span class="n">width</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">width</span><span class="p">,</span>
             <span class="n">height</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">height</span><span class="p">,</span>
@@ -813,10 +869,10 @@
                     <span class="sa">f</span><span class="s2">&quot;pose/render/output profile on </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_device</span><span class="si">}</span><span class="s2">&quot;</span>
                 <span class="p">)</span>
             <span class="n">shape</span> <span class="o">=</span> <span class="p">(</span><span class="n">renderer</span><span class="o">.</span><span class="n">num_envs</span><span class="p">,</span> <span class="n">renderer</span><span class="o">.</span><span class="n">num_cameras</span><span class="p">,</span> <span class="n">renderer</span><span class="o">.</span><span class="n">width</span><span class="p">,</span> <span class="n">renderer</span><span class="o">.</span><span class="n">height</span><span class="p">)</span>
-            <span class="k">if</span> <span class="n">shape</span> <span class="o">!=</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_env</span><span class="o">.</span><span class="n">num_envs</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">width</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">height</span><span class="p">):</span>
+            <span class="k">if</span> <span class="n">shape</span> <span class="o">!=</span> <span class="p">(</span><span class="n">num_envs</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">width</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">height</span><span class="p">):</span>
                 <span class="k">raise</span> <span class="ne">NotImplementedError</span><span class="p">(</span>
                     <span class="sa">f</span><span class="s2">&quot;CameraImage renderer &#39;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">renderer</span><span class="si">}</span><span class="s2">&#39; reports shape </span><span class="si">{</span><span class="n">shape</span><span class="si">}</span><span class="s2">, but the &quot;</span>
-                    <span class="sa">f</span><span class="s2">&quot;term requested </span><span class="si">{</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_env</span><span class="o">.</span><span class="n">num_envs</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="bp">self</span><span class="o">.</span><span class="n">width</span><span class="p">,</span><span class="w"> </span><span class="bp">self</span><span class="o">.</span><span class="n">height</span><span class="p">)</span><span class="si">}</span><span class="s2">&quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;term requested </span><span class="si">{</span><span class="p">(</span><span class="n">num_envs</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="bp">self</span><span class="o">.</span><span class="n">width</span><span class="p">,</span><span class="w"> </span><span class="bp">self</span><span class="o">.</span><span class="n">height</span><span class="p">)</span><span class="si">}</span><span class="s2">&quot;</span>
                 <span class="p">)</span>
             <span class="n">renderer</span><span class="o">.</span><span class="n">materialize</span><span class="p">(</span><span class="n">scene</span><span class="p">)</span>
             <span class="n">renderer</span><span class="o">.</span><span class="n">bind_pose_layout</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_pose_body_names</span><span class="p">)</span>
@@ -824,7 +880,7 @@
         <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
             <span class="n">renderer</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
             <span class="k">raise</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_renderer</span> <span class="o">=</span> <span class="n">renderer</span>
+        <span class="k">return</span> <span class="n">renderer</span>
 
 <div class="viewcode-block" id="CameraImage.__call__">
 <a class="viewcode-back" href="../../../../api_reference/envs/_autosummary/unilab.envs.mdp.camera_observation.CameraImage.html#unilab.envs.mdp.CameraImage.__call__">[docs]</a>
@@ -839,12 +895,15 @@
         <span class="n">textures</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">renderer</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">renderer_options</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">reset_render_max_envs</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Render the camera and return the flattened image tensor.</span>
 
 <span class="sd">        Refreshes the full-scene pose from the packed read plan, publishes it</span>
 <span class="sd">        to the renderer with the environment origins, and copies the</span>
-<span class="sd">        renderer-owned RGB-D views into the term-owned carrier.</span>
+<span class="sd">        renderer-owned RGB-D views into the term-owned carrier. On the reset</span>
+<span class="sd">        boundary only the selected rows are rendered when ``reset_render_max_envs``</span>
+<span class="sd">        admits them.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="p">(</span>
             <span class="p">(</span><span class="s2">&quot;camera&quot;</span><span class="p">,</span> <span class="n">camera</span><span class="p">),</span>
@@ -855,6 +914,7 @@
             <span class="p">(</span><span class="s2">&quot;textures&quot;</span><span class="p">,</span> <span class="n">textures</span><span class="p">),</span>
             <span class="p">(</span><span class="s2">&quot;renderer&quot;</span><span class="p">,</span> <span class="n">renderer</span><span class="p">),</span>
             <span class="p">(</span><span class="s2">&quot;renderer_options&quot;</span><span class="p">,</span> <span class="n">renderer_options</span><span class="p">),</span>
+            <span class="p">(</span><span class="s2">&quot;reset_render_max_envs&quot;</span><span class="p">,</span> <span class="n">reset_render_max_envs</span><span class="p">),</span>
         <span class="p">):</span>
             <span class="k">if</span> <span class="n">value</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">value</span> <span class="o">!=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">):</span>
                 <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
@@ -865,22 +925,28 @@
             <span class="k">raise</span> <span class="ne">NotImplementedError</span><span class="p">(</span><span class="s2">&quot;CameraImage must bind its read phase before compute&quot;</span><span class="p">)</span>
         <span class="k">assert</span> <span class="bp">self</span><span class="o">.</span><span class="n">_pose_pos</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
         <span class="k">assert</span> <span class="bp">self</span><span class="o">.</span><span class="n">_pose_quat</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+        <span class="n">rows</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reset_rows</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reset_rows</span><span class="p">,</span> <span class="kc">None</span>
         <span class="k">try</span><span class="p">:</span>
+            <span class="n">pose</span> <span class="o">=</span> <span class="kc">None</span>
             <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_pose_body_names</span><span class="p">:</span>
                 <span class="n">read_plan</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">env</span><span class="o">.</span><span class="n">scene</span><span class="p">,</span> <span class="s2">&quot;read_plan&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
                 <span class="k">if</span> <span class="n">read_plan</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">read_plan</span><span class="o">.</span><span class="n">ready</span><span class="p">:</span>
                     <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="s2">&quot;CameraImage requires a refreshed packed read phase&quot;</span><span class="p">)</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">_renderer</span><span class="o">.</span><span class="n">update_pose_tensor</span><span class="p">(</span>
-                    <span class="n">gather_pose</span><span class="p">(</span>
-                        <span class="n">read_plan</span><span class="p">,</span>
-                        <span class="bp">self</span><span class="o">.</span><span class="n">_pose_sources</span><span class="p">,</span>
-                        <span class="bp">self</span><span class="o">.</span><span class="n">_pose_body_names</span><span class="p">,</span>
-                        <span class="bp">self</span><span class="o">.</span><span class="n">_pose_pos</span><span class="p">,</span>
-                        <span class="bp">self</span><span class="o">.</span><span class="n">_pose_quat</span><span class="p">,</span>
-                    <span class="p">)</span>
+                <span class="n">pose</span> <span class="o">=</span> <span class="n">gather_pose</span><span class="p">(</span>
+                    <span class="n">read_plan</span><span class="p">,</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_pose_sources</span><span class="p">,</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_pose_body_names</span><span class="p">,</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_pose_pos</span><span class="p">,</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_pose_quat</span><span class="p">,</span>
                 <span class="p">)</span>
-            <span class="n">result</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_renderer</span><span class="o">.</span><span class="n">render_tensor</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_env_origins</span><span class="p">(),</span> <span class="kc">None</span><span class="p">)</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_observation</span><span class="o">.</span><span class="n">copy_</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">rgbd</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">,</span> <span class="p">:,</span> <span class="p">:,</span> <span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">channels</span><span class="p">])</span>
+            <span class="k">if</span> <span class="n">rows</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reset_renderer</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="k">assert</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reset_index</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_render_rows</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_reset_renderer</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reset_index</span><span class="p">,</span> <span class="n">rows</span><span class="p">,</span> <span class="n">pose</span><span class="p">)</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="k">if</span> <span class="n">pose</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_renderer</span><span class="o">.</span><span class="n">update_pose_tensor</span><span class="p">(</span><span class="n">pose</span><span class="p">)</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_publish</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_renderer</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_env_origins</span><span class="p">())</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_published</span> <span class="o">=</span> <span class="kc">True</span>
         <span class="k">except</span> <span class="p">(</span>
             <span class="ne">AttributeError</span><span class="p">,</span>
             <span class="ne">KeyError</span><span class="p">,</span>
@@ -892,6 +958,44 @@
             <span class="k">raise</span> <span class="nb">type</span><span class="p">(</span><span class="n">exc</span><span class="p">)(</span><span class="sa">f</span><span class="s2">&quot;CameraImage tensor render failed: </span><span class="si">{</span><span class="n">exc</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_observation</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_env</span><span class="o">.</span><span class="n">num_envs</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">)</span></div>
 
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_publish</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">renderer</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">env_origins</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Render every row and copy the renderer-owned RGB-D view into the carrier.&quot;&quot;&quot;</span>
+        <span class="k">assert</span> <span class="bp">self</span><span class="o">.</span><span class="n">_observation</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+        <span class="n">result</span> <span class="o">=</span> <span class="n">renderer</span><span class="o">.</span><span class="n">render_tensor</span><span class="p">(</span><span class="n">env_origins</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_observation</span><span class="o">.</span><span class="n">copy_</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">rgbd</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">,</span> <span class="p">:,</span> <span class="p">:,</span> <span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">channels</span><span class="p">])</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_render_rows</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">renderer</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">index</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">,</span> <span class="n">rows</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">,</span> <span class="n">pose</span><span class="p">:</span> <span class="n">Any</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Render ``rows`` with a fixed-size renderer; every other row keeps its image.</span>
+
+<span class="sd">        The renderer has a fixed row count, so the row index is padded with row</span>
+<span class="sd">        zero up to that count and the padded image is never published. ``rows``</span>
+<span class="sd">        may live on another device; the padded index carries it. ``pose`` is the</span>
+<span class="sd">        refreshed full-width body pose, or ``None`` for a static scene.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">assert</span> <span class="bp">self</span><span class="o">.</span><span class="n">_observation</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+        <span class="n">count</span> <span class="o">=</span> <span class="n">rows</span><span class="o">.</span><span class="n">numel</span><span class="p">()</span>
+        <span class="n">index</span><span class="p">[:</span><span class="n">count</span><span class="p">]</span><span class="o">.</span><span class="n">copy_</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">count</span> <span class="o">&lt;</span> <span class="n">index</span><span class="o">.</span><span class="n">numel</span><span class="p">():</span>
+            <span class="n">index</span><span class="p">[</span><span class="n">count</span><span class="p">:]</span><span class="o">.</span><span class="n">fill_</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">pose</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">assert</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reset_pose_pos</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+            <span class="k">assert</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reset_pose_quat</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+            <span class="n">torch</span><span class="o">.</span><span class="n">index_select</span><span class="p">(</span><span class="n">pose</span><span class="o">.</span><span class="n">pos_w</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_reset_pose_pos</span><span class="p">)</span>
+            <span class="n">torch</span><span class="o">.</span><span class="n">index_select</span><span class="p">(</span><span class="n">pose</span><span class="o">.</span><span class="n">quat_w</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_reset_pose_quat</span><span class="p">)</span>
+            <span class="n">renderer</span><span class="o">.</span><span class="n">update_pose_tensor</span><span class="p">(</span>
+                <span class="n">PoseTensorView</span><span class="p">(</span>
+                    <span class="n">body_names</span><span class="o">=</span><span class="n">pose</span><span class="o">.</span><span class="n">body_names</span><span class="p">,</span>
+                    <span class="n">pos_w</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_reset_pose_pos</span><span class="p">,</span>
+                    <span class="n">quat_w</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_reset_pose_quat</span><span class="p">,</span>
+                <span class="p">)</span>
+            <span class="p">)</span>
+        <span class="n">result</span> <span class="o">=</span> <span class="n">renderer</span><span class="o">.</span><span class="n">render_tensor</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_env_origins</span><span class="p">()</span><span class="o">.</span><span class="n">index_select</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">index</span><span class="p">),</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_observation</span><span class="o">.</span><span class="n">index_copy_</span><span class="p">(</span>
+            <span class="mi">0</span><span class="p">,</span> <span class="n">index</span><span class="p">[:</span><span class="n">count</span><span class="p">],</span> <span class="n">result</span><span class="o">.</span><span class="n">rgbd</span><span class="p">[:</span><span class="n">count</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="p">:,</span> <span class="p">:,</span> <span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">channels</span><span class="p">]</span><span class="o">.</span><span class="n">to</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
+        <span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_env_origins</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Return the per-environment frame origins as a contiguous float32 batch.&quot;&quot;&quot;</span>
@@ -906,15 +1010,30 @@
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Release renderer resources before the scene read plan closes.&quot;&quot;&quot;</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_closed</span> <span class="o">=</span> <span class="kc">True</span>
         <span class="n">renderer</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_renderer</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_renderer</span><span class="p">,</span> <span class="kc">None</span>
+        <span class="n">reset_renderer</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reset_renderer</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reset_renderer</span><span class="p">,</span> <span class="kc">None</span>
         <span class="k">if</span> <span class="n">renderer</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="n">renderer</span><span class="o">.</span><span class="n">close</span><span class="p">()</span></div>
+            <span class="n">renderer</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+        <span class="k">if</span> <span class="n">reset_renderer</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">reset_renderer</span><span class="o">.</span><span class="n">close</span><span class="p">()</span></div>
 
 
 <div class="viewcode-block" id="CameraImage.reset">
 <a class="viewcode-back" href="../../../../api_reference/envs/_autosummary/unilab.envs.mdp.camera_observation.CameraImage.html#unilab.envs.mdp.CameraImage.reset">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">reset</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">env_ids</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="nb">slice</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Retain renderer state; observations refresh from the next read phase.&quot;&quot;&quot;</span>
-        <span class="k">del</span> <span class="n">env_ids</span></div>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Select the rows that the reset-boundary read re-renders.</span>
+
+<span class="sd">        Without ``reset_render_max_envs`` the term retains its state and the</span>
+<span class="sd">        next read renders every row.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_reset_rows</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="k">if</span> <span class="p">(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_reset_renderer</span> <span class="ow">is</span> <span class="kc">None</span>
+            <span class="ow">or</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_published</span>
+            <span class="ow">or</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">env_ids</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">)</span>
+            <span class="ow">or</span> <span class="ow">not</span> <span class="mi">0</span> <span class="o">&lt;</span> <span class="n">env_ids</span><span class="o">.</span><span class="n">numel</span><span class="p">()</span> <span class="o">&lt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reset_capacity</span>
+        <span class="p">):</span>
+            <span class="k">return</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_reset_rows</span> <span class="o">=</span> <span class="n">env_ids</span></div>
 </div>
 
 

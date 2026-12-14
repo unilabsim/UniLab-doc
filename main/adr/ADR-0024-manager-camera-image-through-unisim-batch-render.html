@@ -274,6 +274,7 @@
 <li class="toctree-l2 has-children"><a class="reference internal" href="../en/2-user_guide/4-tasks/0-index.html">Tasks</a><input aria-label="Toggle navigation of Tasks" class="toctree-checkbox" id="toctree-checkbox-7" name="toctree-checkbox-7" role="switch" type="checkbox"/><label for="toctree-checkbox-7"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l3"><a class="reference internal" href="../en/2-user_guide/4-tasks/1-locomotion.html">Locomotion</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../en/2-user_guide/4-tasks/2-motion_tracking.html">Motion Tracking</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../en/2-user_guide/4-tasks/3-manipulation.html">Manipulation</a></li>
 </ul>
 </li>
 <li class="toctree-l2 has-children"><a class="reference internal" href="../en/2-user_guide/5-domain_randomization/0-index.html">Domain Randomization</a><input aria-label="Toggle navigation of Domain Randomization" class="toctree-checkbox" id="toctree-checkbox-8" name="toctree-checkbox-8" role="switch" type="checkbox"/><label for="toctree-checkbox-8"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
@@ -498,6 +499,12 @@ RGB-D；场景与相机来自 <code class="docutils literal notranslate"><span c
 body 位姿在每个 read phase 从 Manager 打包 read plan 刷新。backend 不具备
 投影、相机名不存在、动态 body 未被 entity 覆盖、渲染器能力与 env 设备不
 匹配、插件包缺失，一律 fail closed。</p></li>
+<li><p>每个控制步的读取渲染全部行。选定行自动重置会在重置边界再读一次 term，
+默认这次读取为少数几行重新渲染整个批次。<code class="docutils literal notranslate"><span class="pre">reset_render_max_envs</span></code> 为此绑定
+第二个固定行数的渲染器：<code class="docutils literal notranslate"><span class="pre">reset(env_ids)</span></code> 选中的行数不超过该值、且已发布过
+完整图像时，重置边界的读取只渲染这些行，其余行保留已发布的图像；行数更多
+的重置、整批重置与 <code class="docutils literal notranslate"><span class="pre">ResetSelection</span></code> 渲染全部行。渲染器必须保证单行图像与
+它所在的批次无关，<code class="docutils literal notranslate"><span class="pre">uniraster</span></code> 满足这一点（2026-12-14 追加）。</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">renderer</span></code> 是唯一可配置的渲染器接缝，按 UniSim manifest 状态分派：manifest
 状态为 <code class="docutils literal notranslate"><span class="pre">available</span></code> 的渲染器与参考渲染器 <code class="docutils literal notranslate"><span class="pre">fake</span></code> 交给
 <code class="docutils literal notranslate"><span class="pre">unisim.create_batch_renderer</span></code>；UniSim 仅声明（<code class="docutils literal notranslate"><span class="pre">planned</span></code>）的插件走其包内
@@ -535,9 +542,15 @@ term 历史缓冲区堆叠。term 通过 <code class="docutils literal notransla
 <code class="docutils literal notranslate"><span class="pre">tests/envs/test_manager_based_rl_env.py::test_mujoco_camera_image_observation_publishes_flat_images</span></code>。</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">CameraImage</span></code> 参数为 <code class="docutils literal notranslate"><span class="pre">camera</span></code>（必填）、<code class="docutils literal notranslate"><span class="pre">width=64</span></code>、<code class="docutils literal notranslate"><span class="pre">height=64</span></code>、
 <code class="docutils literal notranslate"><span class="pre">depth=False</span></code>、<code class="docutils literal notranslate"><span class="pre">far=50.0</span></code>、<code class="docutils literal notranslate"><span class="pre">textures=&quot;reject&quot;</span></code>、<code class="docutils literal notranslate"><span class="pre">renderer=&quot;uniraster&quot;</span></code>、
-<code class="docutils literal notranslate"><span class="pre">renderer_options={}</span></code>；输出是 env 设备上的 <code class="docutils literal notranslate"><span class="pre">float32</span></code>
+<code class="docutils literal notranslate"><span class="pre">renderer_options={}</span></code>、<code class="docutils literal notranslate"><span class="pre">reset_render_max_envs=None</span></code>；输出是 env 设备上的 <code class="docutils literal notranslate"><span class="pre">float32</span></code>
 <code class="docutils literal notranslate"><span class="pre">(num_envs,</span> <span class="pre">height</span> <span class="pre">*</span> <span class="pre">width</span> <span class="pre">*</span> <span class="pre">channels)</span></code>，RGB 取值 <code class="docutils literal notranslate"><span class="pre">[0,</span> <span class="pre">1]</span></code>，深度为米。
 证据：<code class="docutils literal notranslate"><span class="pre">tests/envs/mdp/test_camera_observation.py</span></code>。</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">reset_render_max_envs</span></code> 默认 <code class="docutils literal notranslate"><span class="pre">None</span></code>，重置边界因此渲染全部行；设置后截到
+<code class="docutils literal notranslate"><span class="pre">num_envs</span> <span class="pre">-</span> <span class="pre">1</span></code>，因为整批重置本来就走主渲染器。owner 的取值因此适用于 env 更少的
+play 运行，只有一个 env 时为 <code class="docutils literal notranslate"><span class="pre">None</span></code>。重置边界的图像与同一状态下整批渲染的图像
+逐位一致。证据：
+<code class="docutils literal notranslate"><span class="pre">tests/envs/mdp/test_camera_observation.py</span></code> 的 Reset boundary 测试、
+<code class="docutils literal notranslate"><span class="pre">tests/envs/test_mjwarp_camera_observation.py</span></code>。</p></li>
 <li><p>图像 term 必须声明 <code class="docutils literal notranslate"><span class="pre">image_shape</span> <span class="pre">=</span> <span class="pre">(channels,</span> <span class="pre">height,</span> <span class="pre">width)</span></code>，且
 <code class="docutils literal notranslate"><span class="pre">history_length</span> <span class="pre">*</span> <span class="pre">channels</span> <span class="pre">*</span> <span class="pre">height</span> <span class="pre">*</span> <span class="pre">width</span></code> 必须等于该 term 占用的 group
 列数。证据：<code class="docutils literal notranslate"><span class="pre">src/unilab/managers/observation_manager.py</span></code> 的
