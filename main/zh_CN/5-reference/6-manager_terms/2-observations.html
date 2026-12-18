@@ -945,6 +945,58 @@ carrier。</p>
 </table>
 </div>
 </section>
+<section id="unilab-envs-mdp-tactile-observation">
+<h2>触觉扫描（<code class="docutils literal notranslate"><span class="pre">unilab.envs.mdp.tactile_observation</span></code>）<a class="headerlink" href="#unilab-envs-mdp-tactile-observation" title="Link to this heading">¶</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">TactileSensorCfg</span></code> 声明 UniTac provider、实体上的安装 site、检测目标、型号参数
+和所选输出字段。每个 <code class="docutils literal notranslate"><span class="pre">func=mdp.TactileScan</span></code> 的 <code class="docutils literal notranslate"><span class="pre">ObservationTermCfg</span></code> 选择一个字段。
+多个 actor、critic 或其他观测组使用同一传感器配置时，共享一次 materialize、同一
+接触数据批次和传感器推进。触觉字段由 ObservationManager 的观测计算阶段驱动；部分
+reset 只刷新选中的环境行。</p>
+<p><code class="docutils literal notranslate"><span class="pre">compute(update_history=True)</span></code> 表示新的观测事件；即使物理状态未变化，也会让每个共享
+传感器推进一次。<code class="docutils literal notranslate"><span class="pre">compute(update_history=False)</span></code> 命中缓存或调用 <code class="docutils literal notranslate"><span class="pre">env.get_observations()</span></code>
+只读取当前结果，不推进传感器。部分 reset 会使缓存失效，只重置并重新计算选中行，其他
+环境行的传感器时序状态保持不变。</p>
+<p>输出字段只在 <code class="docutils literal notranslate"><span class="pre">TactileSensorCfg.outputs</span></code> 中声明；<code class="docutils literal notranslate"><span class="pre">model_types</span></code> 为每个安装 site 声明
+硬件型号，<code class="docutils literal notranslate"><span class="pre">model_config</span></code> 只放其余 provider 专属的模型参数。传感器张量设备继承环境张量设备。若物理后端使用 CPU、传感器需要 CUDA，
+将环境的 <code class="docutils literal notranslate"><span class="pre">collector_tensor_device</span></code> 设为 CUDA。<code class="docutils literal notranslate"><span class="pre">attachment_sites</span></code> 定义传感器坐标系；
+可选的 <code class="docutils literal notranslate"><span class="pre">contact_body_names</span></code> 为每个 site 指定提供已声明接触传感器的 body，该 body
+可以不同于 site 所属 body。</p>
+<p>碰撞场景在后端物化和 startup events 之后绑定。设置 <code class="docutils literal notranslate"><span class="pre">sync_geometry=True</span></code> 后，UniLab
+会在绑定及 reset 边界读取后端几何。Sharpa 原位更新射线几何并保留未 reset 环境的触觉
+历史；HydroShear 只在全量 reset 时重建静态几何。若部分 reset 改变 HydroShear 几何，
+系统会明确报错，因为重建会清除未 reset 环境的历史。</p>
+<p>该观测项通过现有打包 <code class="docutils literal notranslate"><span class="pre">SceneTensorReadPlan</span></code> 读取 body 位姿和已声明的 body-pair
+接触传感器。接触传感器按有序 body 名称解析；场景必须定义当前后端所需的接触配置。
+UniLab 不会创建或猜测接触传感器。使用触觉观测前需安装所选 UniTac provider；未配置
+<code class="docutils literal notranslate"><span class="pre">TactileScan</span></code> 的任务不会加载触觉 provider。</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">unilab.envs</span><span class="w"> </span><span class="kn">import</span> <span class="n">mdp</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">unilab.managers.observation_manager</span><span class="w"> </span><span class="kn">import</span> <span class="n">ObservationTermCfg</span>
+
+<span class="n">tactile</span> <span class="o">=</span> <span class="n">mdp</span><span class="o">.</span><span class="n">TactileSensorCfg</span><span class="p">(</span>
+    <span class="n">sensor_type</span><span class="o">=</span><span class="s2">&quot;sharpa-tacmap&quot;</span><span class="p">,</span>
+    <span class="n">entity_name</span><span class="o">=</span><span class="s2">&quot;hand&quot;</span><span class="p">,</span>
+    <span class="n">attachment_sites</span><span class="o">=</span><span class="p">(</span><span class="s2">&quot;thumb_pad&quot;</span><span class="p">,</span> <span class="s2">&quot;index_pad&quot;</span><span class="p">),</span>
+    <span class="n">target_bodies</span><span class="o">=</span><span class="p">(</span><span class="s2">&quot;object&quot;</span><span class="p">,),</span>
+    <span class="n">outputs</span><span class="o">=</span><span class="p">(</span><span class="s2">&quot;tactile_forces&quot;</span><span class="p">,</span> <span class="s2">&quot;distance_along_normal&quot;</span><span class="p">),</span>
+    <span class="n">model_types</span><span class="o">=</span><span class="p">(</span><span class="s2">&quot;W01&quot;</span><span class="p">,</span> <span class="s2">&quot;W01&quot;</span><span class="p">),</span>
+    <span class="n">model_config</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;map_types&quot;</span><span class="p">:</span> <span class="p">(</span><span class="s2">&quot;TH&quot;</span><span class="p">,</span> <span class="s2">&quot;TH&quot;</span><span class="p">)},</span>
+<span class="p">)</span>
+
+<span class="n">force</span> <span class="o">=</span> <span class="n">ObservationTermCfg</span><span class="p">(</span>
+    <span class="n">func</span><span class="o">=</span><span class="n">mdp</span><span class="o">.</span><span class="n">TactileScan</span><span class="p">,</span>
+    <span class="n">params</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;tactile_sensor&quot;</span><span class="p">:</span> <span class="n">tactile</span><span class="p">,</span> <span class="s2">&quot;field&quot;</span><span class="p">:</span> <span class="s2">&quot;tactile_forces&quot;</span><span class="p">},</span>
+<span class="p">)</span>
+<span class="n">image</span> <span class="o">=</span> <span class="n">ObservationTermCfg</span><span class="p">(</span>
+    <span class="n">func</span><span class="o">=</span><span class="n">mdp</span><span class="o">.</span><span class="n">TactileScan</span><span class="p">,</span>
+    <span class="n">params</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;tactile_sensor&quot;</span><span class="p">:</span> <span class="n">tactile</span><span class="p">,</span> <span class="s2">&quot;field&quot;</span><span class="p">:</span> <span class="s2">&quot;distance_along_normal&quot;</span><span class="p">},</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">target_geom_names</span></code> 可进一步缩小碰撞检测目标。依赖接触数据的输出要求每个有序
+安装 body 与目标 body 对都在场景中声明接触传感器。字段形状及物理元数据来自
+<code class="docutils literal notranslate"><span class="pre">TactileSensor.describe_outputs</span></code>；图像字段会转换为 Manager 要求的 <code class="docutils literal notranslate"><span class="pre">float32</span></code>
+观测载体，同时保留原始数值和维度。</p>
+</section>
 </section>
 
         </article>
@@ -1012,6 +1064,7 @@ carrier。</p>
 <li><a class="reference internal" href="#locomotion-term">Locomotion —— 通用 term</a></li>
 <li><a class="reference internal" href="#locomotion-g1-unilab-tasks-locomotion-g1-manager-terms">Locomotion —— G1（<code class="docutils literal notranslate"><span class="pre">unilab.tasks.locomotion.g1.manager_terms</span></code>）</a></li>
 <li><a class="reference internal" href="#motion-tracking-unilab-tasks-motion-tracking-common-manager-terms">Motion tracking（<code class="docutils literal notranslate"><span class="pre">unilab.tasks.motion_tracking.common.manager_terms</span></code>）</a></li>
+<li><a class="reference internal" href="#unilab-envs-mdp-tactile-observation">触觉扫描（<code class="docutils literal notranslate"><span class="pre">unilab.envs.mdp.tactile_observation</span></code>）</a></li>
 </ul>
 </li>
 </ul>

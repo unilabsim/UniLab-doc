@@ -975,6 +975,71 @@ by the packed scene body read.</p></td>
 </table>
 </div>
 </section>
+<section id="tactile-scans-unilab-envs-mdp-tactile-observation">
+<h2>Tactile scans (<code class="docutils literal notranslate"><span class="pre">unilab.envs.mdp.tactile_observation</span></code>)<a class="headerlink" href="#tactile-scans-unilab-envs-mdp-tactile-observation" title="Link to this heading">¶</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">TactileSensorCfg</span></code> declares a UniTac provider, an entity’s attachment sites,
+target bodies, provider options, and selected output fields. Each
+<code class="docutils literal notranslate"><span class="pre">ObservationTermCfg</span></code> with <code class="docutils literal notranslate"><span class="pre">func=mdp.TactileScan</span></code> selects one field. Terms that
+reuse the same sensor config share one materialized sensor, contact batch, and
+advance across actor, critic, and other observation groups. Tactile fields
+update when the ObservationManager computes observations; a selected reset
+refreshes only those environment rows.</p>
+<p><code class="docutils literal notranslate"><span class="pre">compute(update_history=True)</span></code> starts a new observation event and advances each
+shared sensor once, including when the physics state has not changed. A cache
+hit from <code class="docutils literal notranslate"><span class="pre">compute(update_history=False)</span></code> or <code class="docutils literal notranslate"><span class="pre">env.get_observations()</span></code> reads the
+current result without advancing. A partial reset invalidates that result,
+resets and recomputes only the selected rows, and leaves other rows’ sensor
+history unchanged.</p>
+<p>Declare output selection only in <code class="docutils literal notranslate"><span class="pre">TactileSensorCfg.outputs</span></code>; <code class="docutils literal notranslate"><span class="pre">model_types</span></code>
+declares the hardware model for each attachment site, while <code class="docutils literal notranslate"><span class="pre">model_config</span></code>
+holds the remaining provider-specific model parameters. Sensor tensors inherit the
+environment tensor device. To run a CUDA sensor with a CPU physics backend,
+set the environment’s <code class="docutils literal notranslate"><span class="pre">collector_tensor_device</span></code> to CUDA. <code class="docutils literal notranslate"><span class="pre">attachment_sites</span></code>
+define sensor frames; <code class="docutils literal notranslate"><span class="pre">contact_body_names</span></code> optionally names the bodies whose
+authored contact sensors feed each frame, which may differ from the frame’s
+owning body.</p>
+<p>Collision scenes bind after backend materialization and startup events. Set
+<code class="docutils literal notranslate"><span class="pre">sync_geometry=True</span></code> to read backend geometry at bind and reset boundaries.
+Sharpa updates its ray geometry in place, preserving unreset tactile history;
+HydroShear rebuilds its static geometry only for a full reset. A partial reset
+that changes HydroShear geometry fails explicitly because rebuilding would
+clear history for unreset environments.</p>
+<p>The term uses the existing packed <code class="docutils literal notranslate"><span class="pre">SceneTensorReadPlan</span></code> for body poses and
+authored body-pair contact sensors. Contact sensors are resolved by ordered
+body names; the scene must define the backend-specific contact profile required
+by the selected backend. UniLab does not create or infer contact sensors.
+Install the selected UniTac provider package to use tactile terms; tasks that
+do not configure <code class="docutils literal notranslate"><span class="pre">TactileScan</span></code> do not load a provider.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">unilab.envs</span><span class="w"> </span><span class="kn">import</span> <span class="n">mdp</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">unilab.managers.observation_manager</span><span class="w"> </span><span class="kn">import</span> <span class="n">ObservationTermCfg</span>
+
+<span class="n">tactile</span> <span class="o">=</span> <span class="n">mdp</span><span class="o">.</span><span class="n">TactileSensorCfg</span><span class="p">(</span>
+    <span class="n">sensor_type</span><span class="o">=</span><span class="s2">&quot;sharpa-tacmap&quot;</span><span class="p">,</span>
+    <span class="n">entity_name</span><span class="o">=</span><span class="s2">&quot;hand&quot;</span><span class="p">,</span>
+    <span class="n">attachment_sites</span><span class="o">=</span><span class="p">(</span><span class="s2">&quot;thumb_pad&quot;</span><span class="p">,</span> <span class="s2">&quot;index_pad&quot;</span><span class="p">),</span>
+    <span class="n">target_bodies</span><span class="o">=</span><span class="p">(</span><span class="s2">&quot;object&quot;</span><span class="p">,),</span>
+    <span class="n">outputs</span><span class="o">=</span><span class="p">(</span><span class="s2">&quot;tactile_forces&quot;</span><span class="p">,</span> <span class="s2">&quot;distance_along_normal&quot;</span><span class="p">),</span>
+    <span class="n">model_types</span><span class="o">=</span><span class="p">(</span><span class="s2">&quot;W01&quot;</span><span class="p">,</span> <span class="s2">&quot;W01&quot;</span><span class="p">),</span>
+    <span class="n">model_config</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;map_types&quot;</span><span class="p">:</span> <span class="p">(</span><span class="s2">&quot;TH&quot;</span><span class="p">,</span> <span class="s2">&quot;TH&quot;</span><span class="p">)},</span>
+<span class="p">)</span>
+
+<span class="n">force</span> <span class="o">=</span> <span class="n">ObservationTermCfg</span><span class="p">(</span>
+    <span class="n">func</span><span class="o">=</span><span class="n">mdp</span><span class="o">.</span><span class="n">TactileScan</span><span class="p">,</span>
+    <span class="n">params</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;tactile_sensor&quot;</span><span class="p">:</span> <span class="n">tactile</span><span class="p">,</span> <span class="s2">&quot;field&quot;</span><span class="p">:</span> <span class="s2">&quot;tactile_forces&quot;</span><span class="p">},</span>
+<span class="p">)</span>
+<span class="n">image</span> <span class="o">=</span> <span class="n">ObservationTermCfg</span><span class="p">(</span>
+    <span class="n">func</span><span class="o">=</span><span class="n">mdp</span><span class="o">.</span><span class="n">TactileScan</span><span class="p">,</span>
+    <span class="n">params</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;tactile_sensor&quot;</span><span class="p">:</span> <span class="n">tactile</span><span class="p">,</span> <span class="s2">&quot;field&quot;</span><span class="p">:</span> <span class="s2">&quot;distance_along_normal&quot;</span><span class="p">},</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">target_geom_names</span></code> can narrow the collision target set. Contact-dependent
+outputs require authored contact sensors for each ordered attachment-body and
+target-body pair. Provider field shapes and physical metadata come from
+<code class="docutils literal notranslate"><span class="pre">TactileSensor.describe_outputs</span></code>; image fields are converted to the Manager’s
+required <code class="docutils literal notranslate"><span class="pre">float32</span></code> observation carrier while retaining their original numeric
+values and dimensions.</p>
+</section>
 </section>
 
         </article>
@@ -1042,6 +1107,7 @@ by the packed scene body read.</p></td>
 <li><a class="reference internal" href="#locomotion-shared-terms">Locomotion — shared terms</a></li>
 <li><a class="reference internal" href="#locomotion-g1-unilab-tasks-locomotion-g1-manager-terms">Locomotion — G1 (<code class="docutils literal notranslate"><span class="pre">unilab.tasks.locomotion.g1.manager_terms</span></code>)</a></li>
 <li><a class="reference internal" href="#motion-tracking-unilab-tasks-motion-tracking-common-manager-terms">Motion tracking (<code class="docutils literal notranslate"><span class="pre">unilab.tasks.motion_tracking.common.manager_terms</span></code>)</a></li>
+<li><a class="reference internal" href="#tactile-scans-unilab-envs-mdp-tactile-observation">Tactile scans (<code class="docutils literal notranslate"><span class="pre">unilab.envs.mdp.tactile_observation</span></code>)</a></li>
 </ul>
 </li>
 </ul>

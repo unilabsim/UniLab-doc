@@ -907,8 +907,9 @@
 
 <span class="sd">    ``sensor_names`` are explicit backend names. ``body_names`` are entity-local</span>
 <span class="sd">    names; ``body_fields`` selects their public semantic blocks. The legacy</span>
-<span class="sd">    default is the exact four-field body-state set; pose-only ray consumers</span>
-<span class="sd">    select ``(pos_w, quat_w)`` so velocities never enter the packed transfer.</span>
+<span class="sd">    default is the exact four-field body-state set; pose-only ray and tactile</span>
+<span class="sd">    consumers select ``(pos_w, quat_w)`` so velocities never enter the packed</span>
+<span class="sd">    transfer.</span>
 <span class="sd">    ``site_names`` are entity-local declared sites whose world pose and</span>
 <span class="sd">    site-origin velocity the phase publishes through</span>
 <span class="sd">    ``SceneTensorReadPlan.site_tensor_view`` and ``EntityData.site_*_w``.</span>
@@ -1010,7 +1011,6 @@
 <span class="sd">    Empty when no owning body moves. The packet axes differ per field: a</span>
 <span class="sd">    pose-only body request keeps an entity out of the velocity packets.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-
     <span class="n">static</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="kc">None</span>
 
 
@@ -1685,7 +1685,9 @@
             <span class="p">)</span>
         <span class="n">requested</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">names</span><span class="p">)</span>
         <span class="n">compiled</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_body_pair_contact_names</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">owner</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="p">())</span>
-        <span class="k">if</span> <span class="n">requested</span> <span class="o">!=</span> <span class="n">compiled</span><span class="p">:</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">requested</span> <span class="ow">or</span> <span class="nb">len</span><span class="p">(</span><span class="nb">set</span><span class="p">(</span><span class="n">requested</span><span class="p">))</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">requested</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;body-pair contact view names must be non-empty and unique&quot;</span><span class="p">)</span>
+        <span class="k">if</span> <span class="nb">any</span><span class="p">(</span><span class="n">name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">compiled</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">requested</span><span class="p">):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                 <span class="sa">f</span><span class="s2">&quot;Entity &#39;</span><span class="si">{</span><span class="n">owner</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">&#39; body-pair contacts </span><span class="si">{</span><span class="n">requested</span><span class="si">}</span><span class="s2"> were not compiled &quot;</span>
                 <span class="sa">f</span><span class="s2">&quot;into this plan; compiled=</span><span class="si">{</span><span class="nb">list</span><span class="p">(</span><span class="n">compiled</span><span class="p">)</span><span class="si">}</span><span class="s2">&quot;</span>
@@ -1695,8 +1697,45 @@
                 <span class="s2">&quot;Scene body-pair contact reads must be refreshed before the read phase&quot;</span>
             <span class="p">)</span>
         <span class="n">batch</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_body_pair_contact_batches</span><span class="p">[</span><span class="n">owner</span><span class="o">.</span><span class="n">name</span><span class="p">]</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_validate_body_pair_contact_batch</span><span class="p">(</span><span class="n">owner</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">requested</span><span class="p">,</span> <span class="n">batch</span><span class="p">)</span>
-        <span class="k">return</span> <span class="n">batch</span></div>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_validate_body_pair_contact_batch</span><span class="p">(</span><span class="n">owner</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">compiled</span><span class="p">,</span> <span class="n">batch</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">requested</span> <span class="o">==</span> <span class="n">compiled</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">batch</span>
+        <span class="n">columns</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">tensor</span><span class="p">(</span>
+            <span class="nb">tuple</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">index</span><span class="p">(</span><span class="n">name</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">requested</span><span class="p">),</span>
+            <span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">long</span><span class="p">,</span>
+            <span class="n">device</span><span class="o">=</span><span class="n">batch</span><span class="o">.</span><span class="n">active</span><span class="o">.</span><span class="n">device</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="n">BodyPairContactBatch</span><span class="p">(</span>
+            <span class="n">sensor_names</span><span class="o">=</span><span class="n">requested</span><span class="p">,</span>
+            <span class="n">active</span><span class="o">=</span><span class="n">batch</span><span class="o">.</span><span class="n">active</span><span class="o">.</span><span class="n">index_select</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">columns</span><span class="p">),</span>
+            <span class="n">count</span><span class="o">=</span><span class="n">batch</span><span class="o">.</span><span class="n">count</span><span class="o">.</span><span class="n">index_select</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">columns</span><span class="p">),</span>
+            <span class="n">position_w</span><span class="o">=</span><span class="n">batch</span><span class="o">.</span><span class="n">position_w</span><span class="o">.</span><span class="n">index_select</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">columns</span><span class="p">),</span>
+            <span class="n">force_w</span><span class="o">=</span><span class="n">batch</span><span class="o">.</span><span class="n">force_w</span><span class="o">.</span><span class="n">index_select</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">columns</span><span class="p">),</span>
+        <span class="p">)</span></div>
+
+
+<div class="viewcode-block" id="SceneTensorReadPlan.body_pair_contact_device">
+<a class="viewcode-back" href="../../../api_reference/base/_autosummary/unilab.base.entity.SceneTensorReadPlan.html#unilab.base.entity.SceneTensorReadPlan.body_pair_contact_device">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">body_pair_contact_device</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">entity</span><span class="p">:</span> <span class="s2">&quot;str | Entity&quot;</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">torch</span><span class="o">.</span><span class="n">device</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Return the bound contact batch device without reading its current values.&quot;&quot;&quot;</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_require_not_closed</span><span class="p">()</span>
+        <span class="n">name</span> <span class="o">=</span> <span class="n">entity</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">entity</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="k">else</span> <span class="n">entity</span><span class="o">.</span><span class="n">name</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">owner</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_entities</span><span class="p">[</span><span class="n">name</span><span class="p">]</span>
+        <span class="k">except</span> <span class="ne">KeyError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">KeyError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;Scene tensor read entity &#39;</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2">&#39; was not compiled into this plan; &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;compiled=</span><span class="si">{</span><span class="nb">list</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_entities</span><span class="p">)</span><span class="si">}</span><span class="s2">&quot;</span>
+            <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_body_pair_contact_names</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">owner</span><span class="o">.</span><span class="n">name</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">KeyError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Entity &#39;</span><span class="si">{</span><span class="n">owner</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">&#39; has no compiled body-pair contact reads&quot;</span><span class="p">)</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">batch</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_body_pair_contact_batches</span><span class="p">[</span><span class="n">owner</span><span class="o">.</span><span class="n">name</span><span class="p">]</span>
+        <span class="k">except</span> <span class="ne">KeyError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;Entity &#39;</span><span class="si">{</span><span class="n">owner</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">&#39; body-pair contact views were not bound&quot;</span>
+            <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+        <span class="k">return</span> <span class="n">batch</span><span class="o">.</span><span class="n">active</span><span class="o">.</span><span class="n">device</span></div>
 
 
 <div class="viewcode-block" id="SceneTensorReadPlan.joint_tensor_view">
@@ -2093,7 +2132,6 @@
     <span class="nd">@staticmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">_static_validate_body_pair_contact_batch</span><span class="p">(</span>
         <span class="n">backend</span><span class="p">:</span> <span class="n">SimBackend</span><span class="p">,</span>
-        <span class="n">device</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">device</span><span class="p">,</span>
         <span class="n">entity_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
         <span class="n">requested</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span>
         <span class="n">batch</span><span class="p">:</span> <span class="n">BodyPairContactBatch</span><span class="p">,</span>
@@ -2112,6 +2150,7 @@
             <span class="p">(</span><span class="s2">&quot;position_w&quot;</span><span class="p">,</span> <span class="p">(</span><span class="n">num_envs</span><span class="p">,</span> <span class="n">slots</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="n">torch</span><span class="o">.</span><span class="n">float32</span><span class="p">),</span>
             <span class="p">(</span><span class="s2">&quot;force_w&quot;</span><span class="p">,</span> <span class="p">(</span><span class="n">num_envs</span><span class="p">,</span> <span class="n">slots</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="n">torch</span><span class="o">.</span><span class="n">float32</span><span class="p">),</span>
         <span class="p">)</span>
+        <span class="n">batch_device</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">device</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="k">for</span> <span class="n">field</span><span class="p">,</span> <span class="n">shape</span><span class="p">,</span> <span class="n">dtype</span> <span class="ow">in</span> <span class="n">specifications</span><span class="p">:</span>
             <span class="n">value</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">batch</span><span class="p">,</span> <span class="n">field</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
             <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">):</span>
@@ -2122,18 +2161,28 @@
                 <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                     <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">label</span><span class="si">}</span><span class="s2"> field &#39;</span><span class="si">{</span><span class="n">field</span><span class="si">}</span><span class="s2">&#39; has shape </span><span class="si">{</span><span class="nb">tuple</span><span class="p">(</span><span class="n">value</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span><span class="si">}</span><span class="s2">; expected </span><span class="si">{</span><span class="n">shape</span><span class="si">}</span><span class="s2">&quot;</span>
                 <span class="p">)</span>
-            <span class="k">if</span> <span class="n">value</span><span class="o">.</span><span class="n">dtype</span> <span class="o">!=</span> <span class="n">dtype</span> <span class="ow">or</span> <span class="n">value</span><span class="o">.</span><span class="n">device</span> <span class="o">!=</span> <span class="n">device</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">batch_device</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">batch_device</span> <span class="o">=</span> <span class="n">value</span><span class="o">.</span><span class="n">device</span>
+            <span class="k">if</span> <span class="n">value</span><span class="o">.</span><span class="n">dtype</span> <span class="o">!=</span> <span class="n">dtype</span> <span class="ow">or</span> <span class="n">value</span><span class="o">.</span><span class="n">device</span> <span class="o">!=</span> <span class="n">batch_device</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span>
-                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">label</span><span class="si">}</span><span class="s2"> field &#39;</span><span class="si">{</span><span class="n">field</span><span class="si">}</span><span class="s2">&#39; must be </span><span class="si">{</span><span class="n">dtype</span><span class="si">}</span><span class="s2"> on </span><span class="si">{</span><span class="n">device</span><span class="si">}</span><span class="s2">; &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">label</span><span class="si">}</span><span class="s2"> field &#39;</span><span class="si">{</span><span class="n">field</span><span class="si">}</span><span class="s2">&#39; must be </span><span class="si">{</span><span class="n">dtype</span><span class="si">}</span><span class="s2"> on shared contact device &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">batch_device</span><span class="si">}</span><span class="s2">; &quot;</span>
                     <span class="sa">f</span><span class="s2">&quot;got </span><span class="si">{</span><span class="n">value</span><span class="o">.</span><span class="n">dtype</span><span class="si">}</span><span class="s2"> on </span><span class="si">{</span><span class="n">value</span><span class="o">.</span><span class="n">device</span><span class="si">}</span><span class="s2">&quot;</span>
                 <span class="p">)</span>
+        <span class="n">capabilities</span> <span class="o">=</span> <span class="n">backend</span><span class="o">.</span><span class="n">get_tensor_capabilities</span><span class="p">()</span>
+        <span class="n">supported_devices</span> <span class="o">=</span> <span class="p">{</span><span class="n">torch</span><span class="o">.</span><span class="n">device</span><span class="p">(</span><span class="n">value</span><span class="p">)</span><span class="o">.</span><span class="n">type</span> <span class="k">for</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">capabilities</span><span class="o">.</span><span class="n">torch_devices</span><span class="p">}</span>
+        <span class="k">assert</span> <span class="n">batch_device</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+        <span class="k">if</span> <span class="n">batch_device</span><span class="o">.</span><span class="n">type</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">supported_devices</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">label</span><span class="si">}</span><span class="s2"> on backend &#39;</span><span class="si">{</span><span class="n">backend</span><span class="o">.</span><span class="n">backend_type</span><span class="si">}</span><span class="s2">&#39; uses </span><span class="si">{</span><span class="n">batch_device</span><span class="si">}</span><span class="s2">, &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;outside declared Torch devices </span><span class="si">{</span><span class="n">capabilities</span><span class="o">.</span><span class="n">torch_devices</span><span class="si">}</span><span class="s2">&quot;</span>
+            <span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_validate_body_pair_contact_batch</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span> <span class="n">entity_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">requested</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span> <span class="n">batch</span><span class="p">:</span> <span class="n">BodyPairContactBatch</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_static_validate_body_pair_contact_batch</span><span class="p">(</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_scene</span><span class="o">.</span><span class="n">_backend</span><span class="p">,</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_device</span><span class="p">,</span>
             <span class="n">entity_name</span><span class="p">,</span>
             <span class="n">requested</span><span class="p">,</span>
             <span class="n">batch</span><span class="p">,</span>
@@ -4958,12 +5007,12 @@
 <a class="viewcode-back" href="../../../api_reference/base/_autosummary/unilab.base.entity.Entity.html#unilab.base.entity.Entity.write_mocap_pose_to_sim">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">write_mocap_pose_to_sim</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
-        <span class="n">poses</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span>
+        <span class="n">poses</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">,</span>
         <span class="n">env_ids</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="nb">slice</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="o">*</span><span class="p">,</span>
         <span class="n">term_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;mocap_pose&quot;</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Stage poses to commit after the ordinary reset state upload.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Stage NumPy or Torch poses to commit after the ordinary reset state upload.&quot;&quot;&quot;</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reset_state</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">_mocap_body_name</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Entity &#39;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">&#39; must bind its mocap pose before writing&quot;</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_reset_state</span><span class="o">.</span><span class="n">write_mocap_pose</span><span class="p">(</span>
@@ -6289,15 +6338,10 @@
                         <span class="sa">f</span><span class="s2">&quot;&#39;</span><span class="si">{</span><span class="n">owner</span><span class="si">}</span><span class="s2">&#39; and &#39;</span><span class="si">{</span><span class="n">contact_spec</span><span class="o">.</span><span class="n">entity</span><span class="si">}</span><span class="s2">&#39;&quot;</span>
                     <span class="p">)</span>
                 <span class="n">body_pair_request_owners</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">contact_spec</span><span class="o">.</span><span class="n">entity</span>
-            <span class="n">previous</span> <span class="o">=</span> <span class="n">entity_contact_requests</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">contact_spec</span><span class="o">.</span><span class="n">entity</span><span class="p">)</span>
-            <span class="k">if</span> <span class="n">previous</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">previous</span> <span class="o">!=</span> <span class="n">contact_spec</span><span class="o">.</span><span class="n">sensor_names</span><span class="p">:</span>
-                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                    <span class="sa">f</span><span class="s2">&quot;Entity &#39;</span><span class="si">{</span><span class="n">contact_spec</span><span class="o">.</span><span class="n">entity</span><span class="si">}</span><span class="s2">&#39; body-pair contact declarations must &quot;</span>
-                    <span class="sa">f</span><span class="s2">&quot;be identical across Manager terms; got </span><span class="si">{</span><span class="n">previous</span><span class="si">}</span><span class="s2"> and &quot;</span>
-                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">contact_spec</span><span class="o">.</span><span class="n">sensor_names</span><span class="si">}</span><span class="s2">&quot;</span>
-                <span class="p">)</span>
-            <span class="n">entity_contact_requests</span><span class="p">[</span><span class="n">contact_spec</span><span class="o">.</span><span class="n">entity</span><span class="p">]</span> <span class="o">=</span> <span class="n">contact_spec</span><span class="o">.</span><span class="n">sensor_names</span>
-            <span class="n">body_pair_contact_names</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">contact_spec</span><span class="o">.</span><span class="n">entity</span><span class="p">,</span> <span class="n">contact_spec</span><span class="o">.</span><span class="n">sensor_names</span><span class="p">)</span>
+            <span class="n">previous</span> <span class="o">=</span> <span class="n">entity_contact_requests</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">contact_spec</span><span class="o">.</span><span class="n">entity</span><span class="p">,</span> <span class="p">())</span>
+            <span class="n">combined</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">((</span><span class="o">*</span><span class="n">previous</span><span class="p">,</span> <span class="o">*</span><span class="n">contact_spec</span><span class="o">.</span><span class="n">sensor_names</span><span class="p">)))</span>
+            <span class="n">entity_contact_requests</span><span class="p">[</span><span class="n">contact_spec</span><span class="o">.</span><span class="n">entity</span><span class="p">]</span> <span class="o">=</span> <span class="n">combined</span>
+            <span class="n">body_pair_contact_names</span><span class="p">[</span><span class="n">contact_spec</span><span class="o">.</span><span class="n">entity</span><span class="p">]</span> <span class="o">=</span> <span class="n">combined</span>
 
         <span class="n">expanded_bodies</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="k">for</span> <span class="n">entity_name</span><span class="p">,</span> <span class="n">body_names</span> <span class="ow">in</span> <span class="n">per_entity_bodies</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
@@ -6433,9 +6477,7 @@
                 <span class="p">)</span>
             <span class="k">for</span> <span class="n">entity_name</span><span class="p">,</span> <span class="n">names</span> <span class="ow">in</span> <span class="n">body_pair_contact_names</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
                 <span class="k">try</span><span class="p">:</span>
-                    <span class="n">batch</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_backend</span><span class="o">.</span><span class="n">bind_body_pair_contact_views</span><span class="p">(</span>
-                        <span class="n">names</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="n">resolved_device</span>
-                    <span class="p">)</span>
+                    <span class="n">batch</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_backend</span><span class="o">.</span><span class="n">bind_body_pair_contact_views</span><span class="p">(</span><span class="n">names</span><span class="p">)</span>
                 <span class="k">except</span> <span class="p">(</span>
                     <span class="ne">AttributeError</span><span class="p">,</span>
                     <span class="ne">KeyError</span><span class="p">,</span>
@@ -6453,7 +6495,6 @@
             <span class="k">for</span> <span class="n">entity_name</span><span class="p">,</span> <span class="n">batch</span> <span class="ow">in</span> <span class="n">body_pair_batches</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
                 <span class="n">SceneTensorReadPlan</span><span class="o">.</span><span class="n">_static_validate_body_pair_contact_batch</span><span class="p">(</span>
                     <span class="bp">self</span><span class="o">.</span><span class="n">_backend</span><span class="p">,</span>
-                    <span class="n">resolved_device</span><span class="p">,</span>
                     <span class="n">entity_name</span><span class="p">,</span>
                     <span class="n">body_pair_contact_names</span><span class="p">[</span><span class="n">entity_name</span><span class="p">],</span>
                     <span class="n">batch</span><span class="p">,</span>
