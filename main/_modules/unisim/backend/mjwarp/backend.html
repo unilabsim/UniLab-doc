@@ -2922,6 +2922,8 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_refresh_host_cache</span><span class="p">()</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_time_cache</span><span class="p">[:]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_device_data</span><span class="o">.</span><span class="n">time</span><span class="o">.</span><span class="n">numpy</span><span class="p">()</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_ctrl_staging</span><span class="p">[:]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_device_data</span><span class="o">.</span><span class="n">ctrl</span><span class="o">.</span><span class="n">numpy</span><span class="p">()</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_nmocap</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_refresh_mocap_mirrors</span><span class="p">()</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_host_cache_stale</span> <span class="o">=</span> <span class="kc">False</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_tracked_body_state_dirty</span> <span class="o">=</span> <span class="kc">False</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_tracked_body_host_dirty</span> <span class="o">=</span> <span class="kc">False</span>
@@ -4404,10 +4406,13 @@
         <span class="n">canonical_forward</span> <span class="o">=</span> <span class="n">body0</span> <span class="o">&lt;=</span> <span class="n">body1</span>
         <span class="n">canonical_a_position</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">canonical_forward</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">],</span> <span class="n">position0</span><span class="p">,</span> <span class="n">position1</span><span class="p">)</span>
         <span class="n">canonical_b_position</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">canonical_forward</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">],</span> <span class="n">position1</span><span class="p">,</span> <span class="n">position0</span><span class="p">)</span>
-        <span class="n">force</span> <span class="o">=</span> <span class="p">(</span>
-            <span class="n">snapshot</span><span class="p">[</span><span class="s2">&quot;force_w&quot;</span><span class="p">][</span><span class="n">indices</span><span class="p">]</span>
-            <span class="o">*</span> <span class="n">torch</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">canonical_forward</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="o">-</span><span class="mf">1.0</span><span class="p">)</span><span class="o">.</span><span class="n">to</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">float32</span><span class="p">)[:,</span> <span class="kc">None</span><span class="p">]</span>
-        <span class="p">)</span>
+        <span class="c1"># contact_force reports the force applied to geom1. When geom0 is the</span>
+        <span class="c1"># canonical first body, that force acts on canonical body B; invert it</span>
+        <span class="c1"># to obtain the force on canonical body A. The reverse geom ordering</span>
+        <span class="c1"># already reports force on canonical A.</span>
+        <span class="n">force</span> <span class="o">=</span> <span class="n">snapshot</span><span class="p">[</span><span class="s2">&quot;force_w&quot;</span><span class="p">][</span><span class="n">indices</span><span class="p">]</span> <span class="o">*</span> <span class="n">torch</span><span class="o">.</span><span class="n">where</span><span class="p">(</span>
+            <span class="n">canonical_forward</span><span class="p">,</span> <span class="o">-</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span>
+        <span class="p">)</span><span class="o">.</span><span class="n">to</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">float32</span><span class="p">)[:,</span> <span class="kc">None</span><span class="p">]</span>
 
         <span class="n">count</span> <span class="o">=</span> <span class="n">index</span><span class="o">.</span><span class="n">count</span>
         <span class="n">position_a</span> <span class="o">=</span> <span class="n">index</span><span class="o">.</span><span class="n">position</span>
@@ -4537,7 +4542,7 @@
             <span class="n">matched</span> <span class="o">=</span> <span class="n">forward</span> <span class="o">|</span> <span class="n">reverse</span>
             <span class="c1"># Resolve declared order without scalar host reads.  The elementwise</span>
             <span class="c1"># float difference encodes +1 forward and -1 reverse.</span>
-            <span class="n">direction</span> <span class="o">=</span> <span class="n">forward</span><span class="o">.</span><span class="n">to</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span> <span class="o">-</span> <span class="n">reverse</span><span class="o">.</span><span class="n">to</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
+            <span class="n">direction</span> <span class="o">=</span> <span class="n">reverse</span><span class="o">.</span><span class="n">to</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span> <span class="o">-</span> <span class="n">forward</span><span class="o">.</span><span class="n">to</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
             <span class="c1"># Contact.pos is the midpoint. Recover the first declared body&#39;s</span>
             <span class="c1"># witness point with the native normal (geom0 -&gt; geom1) and depth.</span>
             <span class="n">signed_half_depth</span> <span class="o">=</span> <span class="mf">0.5</span> <span class="o">*</span> <span class="n">dist</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">*</span> <span class="n">native_normal</span>
@@ -4645,6 +4650,40 @@
         <span class="k">else</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_publish_body_pair_contact_batches</span><span class="p">()</span>
         <span class="k">return</span> <span class="n">batch</span></div>
+
+
+<div class="viewcode-block" id="MjwarpBackend.resolve_body_pair_contact_sensor_names">
+<a class="viewcode-back" href="../../../../api_reference/backend/_autosummary/unisim.backend.mjwarp.backend.MjwarpBackend.html#unisim.backend.mjwarp.backend.MjwarpBackend.resolve_body_pair_contact_sensor_names">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">resolve_body_pair_contact_sensor_names</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">body_pairs</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Resolve ordered pairs to authored MJWarp aggregate contact sensors.&quot;&quot;&quot;</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_require_entity_healthy</span><span class="p">()</span>
+        <span class="n">pairs</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_normalize_body_pair_contact_pairs</span><span class="p">(</span><span class="n">body_pairs</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">pairs</span><span class="p">:</span>
+            <span class="k">return</span> <span class="p">()</span>
+        <span class="n">body_type</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_mujoco</span><span class="o">.</span><span class="n">mjtObj</span><span class="o">.</span><span class="n">mjOBJ_BODY</span>
+        <span class="n">sensor_type</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_mujoco</span><span class="o">.</span><span class="n">mjtObj</span><span class="o">.</span><span class="n">mjOBJ_SENSOR</span>
+        <span class="n">candidates</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">plan</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_body_pair_sensor_plans</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="n">body1</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_mujoco</span><span class="o">.</span><span class="n">mj_id2name</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_cpu_model</span><span class="p">,</span> <span class="n">body_type</span><span class="p">,</span> <span class="n">plan</span><span class="o">.</span><span class="n">body1_id</span><span class="p">)</span>
+            <span class="n">body2</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_mujoco</span><span class="o">.</span><span class="n">mj_id2name</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_cpu_model</span><span class="p">,</span> <span class="n">body_type</span><span class="p">,</span> <span class="n">plan</span><span class="o">.</span><span class="n">body2_id</span><span class="p">)</span>
+            <span class="n">sensor_name</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_mujoco</span><span class="o">.</span><span class="n">mj_id2name</span><span class="p">(</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_cpu_model</span><span class="p">,</span> <span class="n">sensor_type</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="n">plan</span><span class="o">.</span><span class="n">sensor_id</span><span class="p">)</span>
+            <span class="p">)</span>
+            <span class="k">if</span> <span class="n">body1</span> <span class="ow">and</span> <span class="n">body2</span> <span class="ow">and</span> <span class="n">sensor_name</span><span class="p">:</span>
+                <span class="n">candidates</span><span class="o">.</span><span class="n">setdefault</span><span class="p">((</span><span class="nb">str</span><span class="p">(</span><span class="n">body1</span><span class="p">),</span> <span class="nb">str</span><span class="p">(</span><span class="n">body2</span><span class="p">)),</span> <span class="p">[])</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">sensor_name</span><span class="p">))</span>
+        <span class="n">resolved</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">pair</span> <span class="ow">in</span> <span class="n">pairs</span><span class="p">:</span>
+            <span class="n">matches</span> <span class="o">=</span> <span class="n">candidates</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">pair</span><span class="p">,</span> <span class="p">[])</span>
+            <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">matches</span><span class="p">)</span> <span class="o">!=</span> <span class="mi">1</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">&quot;mjwarp ordered body pair </span><span class="si">{</span><span class="n">pair</span><span class="si">!r}</span><span class="s2"> must have exactly one authored &quot;</span>
+                    <span class="s2">&quot;contact sensor matching data=&#39;found force pos&#39;, num=1; &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;found </span><span class="si">{</span><span class="n">matches</span><span class="si">}</span><span class="s2">&quot;</span>
+                <span class="p">)</span>
+            <span class="n">resolved</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">matches</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
+        <span class="k">return</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">resolved</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="MjwarpBackend.refresh_body_pair_contact_views">
@@ -5045,11 +5084,13 @@
             <span class="n">poses</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">poses</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">poses</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;mjwarp mocap poses must be finite float32 values&quot;</span><span class="p">)</span>
-        <span class="c1"># The mocap mirrors are maintained synchronously by every state commit,</span>
-        <span class="c1"># so this write never needs to read the host state cache.  Uploads and</span>
-        <span class="c1"># the forward replay are stream-ordered after any in-flight physics;</span>
-        <span class="c1"># publish the refreshed device state to host readers lazily instead of</span>
-        <span class="c1"># paying a device-wide synchronize and full download per write.</span>
+        <span class="c1"># A device reset or staged tensor write can leave only the mocap mirrors</span>
+        <span class="c1"># behind. Refresh them before this full-array upload so the host write</span>
+        <span class="c1"># cannot restore stale poses for other rows or bodies. The forward replay</span>
+        <span class="c1"># is stream-ordered after any in-flight physics; the remaining host state</span>
+        <span class="c1"># still publishes lazily instead of paying a full download per write.</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_host_cache_stale</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_refresh_mocap_mirrors</span><span class="p">()</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_mocap_pos</span><span class="p">[</span><span class="n">rows</span><span class="p">,</span> <span class="n">mocap_id</span><span class="p">]</span> <span class="o">=</span> <span class="n">poses</span><span class="p">[:,</span> <span class="p">:</span><span class="mi">3</span><span class="p">]</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_mocap_quat</span><span class="p">[</span><span class="n">rows</span><span class="p">,</span> <span class="n">mocap_id</span><span class="p">]</span> <span class="o">=</span> <span class="n">poses</span><span class="p">[:,</span> <span class="mi">3</span><span class="p">:]</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_upload</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_device_data</span><span class="o">.</span><span class="n">mocap_pos</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_mocap_pos</span><span class="p">)</span>
@@ -6165,8 +6206,6 @@
             <span class="k">raise</span> <span class="ne">NotImplementedError</span><span class="p">(</span>
                 <span class="s2">&quot;mjwarp tensor reset does not support pending interval body wrenches&quot;</span>
             <span class="p">)</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_nmocap</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="ne">NotImplementedError</span><span class="p">(</span><span class="s2">&quot;mjwarp tensor reset does not support mocap models&quot;</span><span class="p">)</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">env_indices</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">):</span>
             <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="s2">&quot;mjwarp tensor env_indices must be a torch.Tensor&quot;</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">env_indices</span><span class="o">.</span><span class="n">ndim</span> <span class="o">!=</span> <span class="mi">1</span><span class="p">:</span>
@@ -6237,6 +6276,18 @@
                         <span class="c1"># full backend reset(), by contrast, restores keyframe</span>
                         <span class="c1"># ctrl/act defaults; keep those public semantics distinct.</span>
                         <span class="n">defaults</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">zeros_like</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_stable_tensor_field_view</span><span class="p">(</span><span class="n">name</span><span class="p">))</span>
+                    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_nmocap</span><span class="p">:</span>
+                        <span class="c1"># Match the host reset&#39;s canonical defaults explicitly rather</span>
+                        <span class="c1"># than relying on per-world model rows in native reset_data.</span>
+                        <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">host_default</span> <span class="ow">in</span> <span class="p">(</span>
+                            <span class="p">(</span><span class="s2">&quot;mocap_pos&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_default_mocap_pos</span><span class="p">),</span>
+                            <span class="p">(</span><span class="s2">&quot;mocap_quat&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_default_mocap_quat</span><span class="p">),</span>
+                        <span class="p">):</span>
+                            <span class="n">field</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_stable_tensor_field_view</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+                            <span class="n">value</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">as_tensor</span><span class="p">(</span>
+                                <span class="n">host_default</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">field</span><span class="o">.</span><span class="n">dtype</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="n">field</span><span class="o">.</span><span class="n">device</span>
+                            <span class="p">)</span>
+                            <span class="n">defaults</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">value</span><span class="o">.</span><span class="n">expand</span><span class="p">(</span><span class="n">field</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span><span class="o">.</span><span class="n">clone</span><span class="p">()</span>
                     <span class="bp">self</span><span class="o">.</span><span class="n">_tensor_reset_defaults</span> <span class="o">=</span> <span class="n">defaults</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_save_persistent_joint_force</span><span class="p">()</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_execute_device_reset</span><span class="p">()</span>
@@ -6389,6 +6440,18 @@
                     <span class="n">defaults</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
                     <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;ctrl&quot;</span><span class="p">,</span> <span class="s2">&quot;act&quot;</span><span class="p">,</span> <span class="s2">&quot;qacc_warmstart&quot;</span><span class="p">):</span>
                         <span class="n">defaults</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">zeros_like</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_stable_tensor_field_view</span><span class="p">(</span><span class="n">name</span><span class="p">))</span>
+                    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_nmocap</span><span class="p">:</span>
+                        <span class="c1"># Match the host reset&#39;s canonical defaults explicitly rather</span>
+                        <span class="c1"># than relying on per-world model rows in native reset_data.</span>
+                        <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">host_default</span> <span class="ow">in</span> <span class="p">(</span>
+                            <span class="p">(</span><span class="s2">&quot;mocap_pos&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_default_mocap_pos</span><span class="p">),</span>
+                            <span class="p">(</span><span class="s2">&quot;mocap_quat&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_default_mocap_quat</span><span class="p">),</span>
+                        <span class="p">):</span>
+                            <span class="n">field</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_stable_tensor_field_view</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+                            <span class="n">value</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">as_tensor</span><span class="p">(</span>
+                                <span class="n">host_default</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">field</span><span class="o">.</span><span class="n">dtype</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="n">field</span><span class="o">.</span><span class="n">device</span>
+                            <span class="p">)</span>
+                            <span class="n">defaults</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">value</span><span class="o">.</span><span class="n">expand</span><span class="p">(</span><span class="n">field</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span><span class="o">.</span><span class="n">clone</span><span class="p">()</span>
                     <span class="bp">self</span><span class="o">.</span><span class="n">_tensor_reset_defaults</span> <span class="o">=</span> <span class="n">defaults</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_save_persistent_joint_force</span><span class="p">()</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_execute_device_reset</span><span class="p">()</span>
@@ -6398,9 +6461,13 @@
                 <span class="n">stable_qvel</span><span class="o">.</span><span class="n">copy_</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">mask_tensor</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">],</span> <span class="n">qvel_tensor</span><span class="p">,</span> <span class="n">stable_qvel</span><span class="p">))</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_stable_tensor_field_view</span><span class="p">(</span><span class="s2">&quot;time&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">masked_fill_</span><span class="p">(</span><span class="n">mask_tensor</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span>
                 <span class="k">assert</span> <span class="bp">self</span><span class="o">.</span><span class="n">_tensor_reset_defaults</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
-                <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_tensor_reset_defaults</span><span class="p">:</span>
+                <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">values</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_tensor_reset_defaults</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
                     <span class="n">current</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_stable_tensor_field_view</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
-                    <span class="n">current</span><span class="o">.</span><span class="n">masked_fill_</span><span class="p">(</span><span class="n">mask_tensor</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="o">*</span><span class="p">([</span><span class="mi">1</span><span class="p">]</span> <span class="o">*</span> <span class="p">(</span><span class="n">current</span><span class="o">.</span><span class="n">ndim</span> <span class="o">-</span> <span class="mi">1</span><span class="p">))),</span> <span class="mi">0</span><span class="p">)</span>
+                    <span class="n">selected</span> <span class="o">=</span> <span class="n">mask_tensor</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="o">*</span><span class="p">([</span><span class="mi">1</span><span class="p">]</span> <span class="o">*</span> <span class="p">(</span><span class="n">current</span><span class="o">.</span><span class="n">ndim</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)))</span>
+                    <span class="k">if</span> <span class="n">name</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">&quot;mocap_&quot;</span><span class="p">):</span>
+                        <span class="n">current</span><span class="o">.</span><span class="n">copy_</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">selected</span><span class="p">,</span> <span class="n">values</span><span class="p">,</span> <span class="n">current</span><span class="p">))</span>
+                    <span class="k">else</span><span class="p">:</span>
+                        <span class="n">current</span><span class="o">.</span><span class="n">masked_fill_</span><span class="p">(</span><span class="n">selected</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_restore_persistent_generalized_forces</span><span class="p">()</span>
 
                 <span class="c1"># The default publication keeps derived tracked-body state lazy while</span>
