@@ -491,6 +491,45 @@ increment). The replay buffer is not checkpointed: a resumed run re-warms
 from an empty buffer through the usual train-start threshold, and RNG state
 is not restored.</p>
 </section>
+<section id="programmatic-checkpoint-hooks">
+<h2>Programmatic Checkpoint Hooks<a class="headerlink" href="#programmatic-checkpoint-hooks" title="Link to this heading">¶</a></h2>
+<p>Python callers that construct <code class="docutils literal notranslate"><span class="pre">DoubleBufferOffPolicyRunner</span></code> directly can pass two
+keyword-only arguments to <code class="docutils literal notranslate"><span class="pre">learn()</span></code> for per-checkpoint validation without patching
+the runner (see the
+<a class="reference internal" href="../../../adr/ADR-0001-runtime-model-and-layer-boundaries.html"><span class="doc">runtime layering contract</span></a>
+and <a class="reference internal" href="../../../adr/ADR-0016-rl-reintegration-into-unilab-rl.html"><span class="doc">RL runtime ownership</span></a>):</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">runner</span><span class="o">.</span><span class="n">learn</span><span class="p">(</span>
+    <span class="n">max_iterations</span><span class="o">=</span><span class="mi">10000</span><span class="p">,</span>
+    <span class="n">save_interval</span><span class="o">=</span><span class="mi">500</span><span class="p">,</span>
+    <span class="n">log_dir</span><span class="o">=</span><span class="n">log_dir</span><span class="p">,</span>
+    <span class="n">checkpoint_iterations</span><span class="o">=</span><span class="p">{</span><span class="mi">750</span><span class="p">,</span> <span class="mi">1750</span><span class="p">,</span> <span class="mi">10000</span><span class="p">},</span>
+    <span class="n">on_checkpoint</span><span class="o">=</span><span class="n">validate_checkpoint</span><span class="p">,</span>  <span class="c1"># caller-defined: (int, str) -&gt; bool</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">checkpoint_iterations</span></code> adds extra save iterations to <code class="docutils literal notranslate"><span class="pre">save_interval</span></code>; it does
+not replace periodic saves, and an iteration matching both is saved only once.</p></li>
+<li><p>After each periodic or scheduled extra checkpoint is written to disk, the
+runner synchronously calls <code class="docutils literal notranslate"><span class="pre">on_checkpoint(iteration,</span> <span class="pre">saved_path)</span></code>. The file
+already exists and stores that iteration’s learner state. The callback is not
+called for an extra final checkpoint that was not itself a periodic or
+scheduled save.</p></li>
+<li><p>Returning <code class="docutils literal notranslate"><span class="pre">False</span></code> continues training; returning <code class="docutils literal notranslate"><span class="pre">True</span></code> stops through the normal
+shutdown, cleanup, and summary path. The summary has <code class="docutils literal notranslate"><span class="pre">status</span> <span class="pre">==</span> <span class="pre">&quot;completed&quot;</span></code>,
+reports the actual stop iteration in <code class="docutils literal notranslate"><span class="pre">completed_iterations</span></code>, and points
+<code class="docutils literal notranslate"><span class="pre">last_checkpoint</span></code> at <code class="docutils literal notranslate"><span class="pre">model_&lt;iteration&gt;.pt</span></code> for that iteration. No
+<code class="docutils literal notranslate"><span class="pre">model_&lt;max_iterations&gt;.pt</span></code> is written when stopping early (unless the stop
+iteration itself is <code class="docutils literal notranslate"><span class="pre">max_iterations</span></code>). Resumed runs use the same absolute
+iteration numbers, starting checks at the restored next iteration.</p></li>
+<li><p>By default both arguments are empty/<code class="docutils literal notranslate"><span class="pre">None</span></code> and existing behavior is unchanged.
+They are single-learner lifecycle hooks: passing non-empty
+<code class="docutils literal notranslate"><span class="pre">checkpoint_iterations</span></code> or a non-<code class="docutils literal notranslate"><span class="pre">None</span></code> <code class="docutils literal notranslate"><span class="pre">on_checkpoint</span></code> while <code class="docutils literal notranslate"><span class="pre">dp_sync</span></code> is
+configured raises <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> before training starts.</p></li>
+</ul>
+<p>These arguments belong to the runner API; the Hydra CLI does not expose
+<code class="docutils literal notranslate"><span class="pre">checkpoint_iterations</span></code> or a callback configuration key.</p>
+</section>
 <section id="checkpoint-format-support-boundary">
 <h2>Checkpoint Format Support Boundary<a class="headerlink" href="#checkpoint-format-support-boundary" title="Link to this heading">¶</a></h2>
 <p>PPO resume loads UniLab-patched RSL-RL checkpoints. A supported PPO checkpoint
@@ -603,6 +642,7 @@ tracking is active.</p>
             <ul>
 <li><a class="reference internal" href="#">Resume And Checkpoints</a><ul>
 <li><a class="reference internal" href="#resume-training">Resume Training</a></li>
+<li><a class="reference internal" href="#programmatic-checkpoint-hooks">Programmatic Checkpoint Hooks</a></li>
 <li><a class="reference internal" href="#checkpoint-format-support-boundary">Checkpoint Format Support Boundary</a></li>
 <li><a class="reference internal" href="#replay-a-checkpoint">Replay A Checkpoint</a></li>
 <li><a class="reference internal" href="#seeds">Seeds</a></li>

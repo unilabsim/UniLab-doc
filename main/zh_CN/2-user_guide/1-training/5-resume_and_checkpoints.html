@@ -484,6 +484,39 @@ training state。APPO 从自己的 checkpoint 格式恢复 actor、critic 与 op
 因此 <code class="docutils literal notranslate"><span class="pre">algo.max_iterations</span></code> 仍是总预算而不是增量）。replay buffer 不落盘：续训的 run
 会从空 buffer 重新经过 train-start 阈值热身，且 RNG 状态不恢复。</p>
 </section>
+<section id="checkpoint">
+<h2>程序化 Checkpoint 钩子<a class="headerlink" href="#checkpoint" title="Link to this heading">¶</a></h2>
+<p>直接在 Python 中构造 <code class="docutils literal notranslate"><span class="pre">DoubleBufferOffPolicyRunner</span></code> 的调用方，可以向 <code class="docutils literal notranslate"><span class="pre">learn()</span></code>
+传入两个仅限关键字参数来做逐 checkpoint 验证，而不必维护本地 runner patch（分层
+契约见 <a class="reference internal" href="../../../adr/ADR-0001-runtime-model-and-layer-boundaries.html"><span class="doc">ADR-0001</span></a>，RL
+runtime 归属见 <a class="reference internal" href="../../../adr/ADR-0016-rl-reintegration-into-unilab-rl.html"><span class="doc">ADR-0016</span></a>）：</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">runner</span><span class="o">.</span><span class="n">learn</span><span class="p">(</span>
+    <span class="n">max_iterations</span><span class="o">=</span><span class="mi">10000</span><span class="p">,</span>
+    <span class="n">save_interval</span><span class="o">=</span><span class="mi">500</span><span class="p">,</span>
+    <span class="n">log_dir</span><span class="o">=</span><span class="n">log_dir</span><span class="p">,</span>
+    <span class="n">checkpoint_iterations</span><span class="o">=</span><span class="p">{</span><span class="mi">750</span><span class="p">,</span> <span class="mi">1750</span><span class="p">,</span> <span class="mi">10000</span><span class="p">},</span>
+    <span class="n">on_checkpoint</span><span class="o">=</span><span class="n">validate_checkpoint</span><span class="p">,</span>  <span class="c1"># 调用方定义：(int, str) -&gt; bool</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">checkpoint_iterations</span></code> 在 <code class="docutils literal notranslate"><span class="pre">save_interval</span></code> 之外增加额外保存轮次，不替代周期
+保存；同一轮次与周期保存重合时只保存一次。</p></li>
+<li><p>每次周期或计划额外保存写入磁盘后，runner 同步调用
+<code class="docutils literal notranslate"><span class="pre">on_checkpoint(iteration,</span> <span class="pre">saved_path)</span></code>。此时文件已存在且对应传入的 iteration。
+若训练结束时额外补写的 final checkpoint 本身不属于周期或计划额外保存点，则不会
+为它调用回调。</p></li>
+<li><p>返回 <code class="docutils literal notranslate"><span class="pre">False</span></code> 继续训练；返回 <code class="docutils literal notranslate"><span class="pre">True</span></code> 走正常 shutdown、cleanup 和 summary 流程
+提前停训。summary 的 <code class="docutils literal notranslate"><span class="pre">status</span> <span class="pre">==</span> <span class="pre">&quot;completed&quot;</span></code>，<code class="docutils literal notranslate"><span class="pre">completed_iterations</span></code> 为实际
+停止轮次，<code class="docutils literal notranslate"><span class="pre">last_checkpoint</span></code> 指向该轮次的 <code class="docutils literal notranslate"><span class="pre">model_&lt;iteration&gt;.pt</span></code>。非预算末轮
+提前停训时不会生成 <code class="docutils literal notranslate"><span class="pre">model_&lt;max_iterations&gt;.pt</span></code>。续训同样使用绝对迭代编号，
+从恢复后的下一轮开始检查额外保存和回调。</p></li>
+<li><p>两个参数默认分别为空集合与 <code class="docutils literal notranslate"><span class="pre">None</span></code>，默认行为不变。它们是单 learner 生命周期
+钩子：配置了 <code class="docutils literal notranslate"><span class="pre">dp_sync</span></code> 时传入非空 <code class="docutils literal notranslate"><span class="pre">checkpoint_iterations</span></code> 或非 <code class="docutils literal notranslate"><span class="pre">None</span></code> 的
+<code class="docutils literal notranslate"><span class="pre">on_checkpoint</span></code> 会在训练开始前显式抛出 <code class="docutils literal notranslate"><span class="pre">ValueError</span></code>。</p></li>
+</ul>
+<p>这些参数属于 runner API；Hydra CLI 不提供 <code class="docutils literal notranslate"><span class="pre">checkpoint_iterations</span></code> 或回调配置项。</p>
+</section>
 <section id="id3">
 <h2>检查点格式支持边界<a class="headerlink" href="#id3" title="Link to this heading">¶</a></h2>
 <p>PPO 续训加载的是 UniLab patch 过的 RSL-RL checkpoint。受支持的 PPO checkpoint 必须
@@ -587,6 +620,7 @@ uv<span class="w"> </span>run<span class="w"> </span><span class="nb">eval</span
             <ul>
 <li><a class="reference internal" href="#">续训与检查点</a><ul>
 <li><a class="reference internal" href="#id2">续训</a></li>
+<li><a class="reference internal" href="#checkpoint">程序化 Checkpoint 钩子</a></li>
 <li><a class="reference internal" href="#id3">检查点格式支持边界</a></li>
 <li><a class="reference internal" href="#id4">回放检查点</a></li>
 <li><a class="reference internal" href="#id5">随机种子</a></li>
