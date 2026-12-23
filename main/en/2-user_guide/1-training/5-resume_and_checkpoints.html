@@ -530,6 +530,37 @@ configured raises <code class="docutils literal notranslate"><span class="pre">V
 <p>These arguments belong to the runner API; the Hydra CLI does not expose
 <code class="docutils literal notranslate"><span class="pre">checkpoint_iterations</span></code> or a callback configuration key.</p>
 </section>
+<section id="external-stop-polling-and-early-collector-startup">
+<h2>External Stop Polling and Early Collector Startup<a class="headerlink" href="#external-stop-polling-and-early-collector-startup" title="Link to this heading">¶</a></h2>
+<p>Two additional keyword-only <code class="docutils literal notranslate"><span class="pre">learn()</span></code> arguments support external asynchronous
+validation and overlapping cold-path startup (see the
+<a class="reference internal" href="../../../adr/ADR-0001-runtime-model-and-layer-boundaries.html"><span class="doc">runtime layering contract</span></a>
+and <a class="reference internal" href="../../../adr/ADR-0016-rl-reintegration-into-unilab-rl.html"><span class="doc">RL runtime ownership</span></a>):</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">should_stop</span></code>: an optional <code class="docutils literal notranslate"><span class="pre">(iteration)</span> <span class="pre">-&gt;</span> <span class="pre">bool</span></code> callback polled once per
+iteration after checkpoint saves and <code class="docutils literal notranslate"><span class="pre">on_checkpoint</span></code>. Returning <code class="docutils literal notranslate"><span class="pre">True</span></code> stops
+through the same normal completion path as <code class="docutils literal notranslate"><span class="pre">on_checkpoint</span></code> (<code class="docutils literal notranslate"><span class="pre">status</span></code> is
+<code class="docutils literal notranslate"><span class="pre">&quot;completed&quot;</span></code>, and <code class="docutils literal notranslate"><span class="pre">completed_iterations</span></code> and <code class="docutils literal notranslate"><span class="pre">last_checkpoint</span></code> reflect the
+actual stop iteration). If <code class="docutils literal notranslate"><span class="pre">on_checkpoint</span></code> already requests a stop in an
+iteration, <code class="docutils literal notranslate"><span class="pre">should_stop</span></code> is not called for that iteration. This lets a caller
+score saved checkpoints in a separate process while training continues, then
+stop when the verdict arrives, rather than blocking <code class="docutils literal notranslate"><span class="pre">on_checkpoint</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">start_collector_before_prepare</span></code>: defaults to <code class="docutils literal notranslate"><span class="pre">False</span></code> (learner <code class="docutils literal notranslate"><span class="pre">_prepare_learner</span></code>
+and graph capture finish before the collector starts). When <code class="docutils literal notranslate"><span class="pre">True</span></code>, the runner
+marks learner coordination <code class="docutils literal notranslate"><span class="pre">BUSY</span></code>, starts the collector, and then runs
+<code class="docutils literal notranslate"><span class="pre">_prepare_learner</span></code> before marking coordination <code class="docutils literal notranslate"><span class="pre">WAITING_FOR_COLLECTOR</span></code> and
+entering the training loop. The collector builds its environment while the
+learner compiles; its first inference request publish and response wait do not
+time out on a wall-clock deadline while the learner reports <code class="docutils literal notranslate"><span class="pre">BUSY</span></code>. While the
+learner is <code class="docutils literal notranslate"><span class="pre">BUSY</span></code> or <code class="docutils literal notranslate"><span class="pre">WAITING_FOR_COLLECTOR</span></code>, a dead learner process or
+unexpected <code class="docutils literal notranslate"><span class="pre">STOPPED</span></code> phase still raises an error on the collector. If
+<code class="docutils literal notranslate"><span class="pre">_prepare_learner</span></code> raises after the collector has started, the normal failure
+cleanup stops the collector and the run summary has <code class="docutils literal notranslate"><span class="pre">status</span> <span class="pre">==</span> <span class="pre">&quot;failed&quot;</span></code>.</p></li>
+</ul>
+<p>Both default to off and are single-learner options: <code class="docutils literal notranslate"><span class="pre">should_stop</span></code> not <code class="docutils literal notranslate"><span class="pre">None</span></code> or
+<code class="docutils literal notranslate"><span class="pre">start_collector_before_prepare=True</span></code> with <code class="docutils literal notranslate"><span class="pre">dp_sync</span></code> configured raises
+<code class="docutils literal notranslate"><span class="pre">ValueError</span></code> before training starts. The Hydra CLI does not expose these options.</p>
+</section>
 <section id="checkpoint-format-support-boundary">
 <h2>Checkpoint Format Support Boundary<a class="headerlink" href="#checkpoint-format-support-boundary" title="Link to this heading">¶</a></h2>
 <p>PPO resume loads UniLab-patched RSL-RL checkpoints. A supported PPO checkpoint
@@ -643,6 +674,7 @@ tracking is active.</p>
 <li><a class="reference internal" href="#">Resume And Checkpoints</a><ul>
 <li><a class="reference internal" href="#resume-training">Resume Training</a></li>
 <li><a class="reference internal" href="#programmatic-checkpoint-hooks">Programmatic Checkpoint Hooks</a></li>
+<li><a class="reference internal" href="#external-stop-polling-and-early-collector-startup">External Stop Polling and Early Collector Startup</a></li>
 <li><a class="reference internal" href="#checkpoint-format-support-boundary">Checkpoint Format Support Boundary</a></li>
 <li><a class="reference internal" href="#replay-a-checkpoint">Replay A Checkpoint</a></li>
 <li><a class="reference internal" href="#seeds">Seeds</a></li>

@@ -517,6 +517,31 @@ runtime 归属见 <a class="reference internal" href="../../../adr/ADR-0016-rl-r
 </ul>
 <p>这些参数属于 runner API；Hydra CLI 不提供 <code class="docutils literal notranslate"><span class="pre">checkpoint_iterations</span></code> 或回调配置项。</p>
 </section>
+<section id="collector">
+<h2>外部停止轮询与 Collector 提前启动<a class="headerlink" href="#collector" title="Link to this heading">¶</a></h2>
+<p>另外两个仅限关键字的 <code class="docutils literal notranslate"><span class="pre">learn()</span></code> 参数用于支持外部异步验证与冷启动重叠（分层
+契约见 <a class="reference internal" href="../../../adr/ADR-0001-runtime-model-and-layer-boundaries.html"><span class="doc">ADR-0001</span></a>，RL
+runtime 归属见 <a class="reference internal" href="../../../adr/ADR-0016-rl-reintegration-into-unilab-rl.html"><span class="doc">ADR-0016</span></a>）：</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">should_stop</span></code>：可选的 <code class="docutils literal notranslate"><span class="pre">(iteration)</span> <span class="pre">-&gt;</span> <span class="pre">bool</span></code> 回调，在每次迭代的 checkpoint 保存和
+<code class="docutils literal notranslate"><span class="pre">on_checkpoint</span></code> 之后轮询一次。返回 <code class="docutils literal notranslate"><span class="pre">True</span></code> 时走与 <code class="docutils literal notranslate"><span class="pre">on_checkpoint</span></code> 相同的正常停训
+流程（<code class="docutils literal notranslate"><span class="pre">status</span> <span class="pre">==</span> <span class="pre">&quot;completed&quot;</span></code>，<code class="docutils literal notranslate"><span class="pre">completed_iterations</span></code> 与 <code class="docutils literal notranslate"><span class="pre">last_checkpoint</span></code> 反映
+实际停止轮次）。若本轮 <code class="docutils literal notranslate"><span class="pre">on_checkpoint</span></code> 已请求停止，则该轮不再调用 <code class="docutils literal notranslate"><span class="pre">should_stop</span></code>。
+调用方因此可以在独立进程里给已保存的 checkpoint 评分、训练照常继续，并在结论到达
+时停训，而不必让 <code class="docutils literal notranslate"><span class="pre">on_checkpoint</span></code> 阻塞等待评分。</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">start_collector_before_prepare</span></code>：默认 <code class="docutils literal notranslate"><span class="pre">False</span></code>（先执行 learner <code class="docutils literal notranslate"><span class="pre">_prepare_learner</span></code>
+与 graph capture，再启动 collector）。设为 <code class="docutils literal notranslate"><span class="pre">True</span></code> 时，runner 先把 learner 协调状态
+标为 <code class="docutils literal notranslate"><span class="pre">BUSY</span></code> 并启动 collector，再执行 <code class="docutils literal notranslate"><span class="pre">_prepare_learner</span></code>，完成后标为
+<code class="docutils literal notranslate"><span class="pre">WAITING_FOR_COLLECTOR</span></code> 再进入训练循环。collector 建环境可与 learner 编译并行；
+在 learner 报告 <code class="docutils literal notranslate"><span class="pre">BUSY</span></code> 期间，collector 发布首个推理请求和等待响应都不受墙钟超时
+限制。而在 <code class="docutils literal notranslate"><span class="pre">BUSY</span></code> 或 <code class="docutils literal notranslate"><span class="pre">WAITING_FOR_COLLECTOR</span></code> 下，learner 进程死亡或非主动 <code class="docutils literal notranslate"><span class="pre">STOPPED</span></code>
+仍会在 collector 侧立即报错。若 collector 启动后 <code class="docutils literal notranslate"><span class="pre">_prepare_learner</span></code> 抛异常，既有
+失败清理路径会停止 collector，run summary 的 <code class="docutils literal notranslate"><span class="pre">status</span></code> 为 <code class="docutils literal notranslate"><span class="pre">&quot;failed&quot;</span></code>。</p></li>
+</ul>
+<p>两个参数默认关闭且仅用于单 learner：<code class="docutils literal notranslate"><span class="pre">should_stop</span></code> 非 <code class="docutils literal notranslate"><span class="pre">None</span></code> 或
+<code class="docutils literal notranslate"><span class="pre">start_collector_before_prepare=True</span></code> 时若配置了 <code class="docutils literal notranslate"><span class="pre">dp_sync</span></code>，会在训练开始前抛出
+<code class="docutils literal notranslate"><span class="pre">ValueError</span></code>。Hydra CLI 不暴露这两个参数。</p>
+</section>
 <section id="id3">
 <h2>检查点格式支持边界<a class="headerlink" href="#id3" title="Link to this heading">¶</a></h2>
 <p>PPO 续训加载的是 UniLab patch 过的 RSL-RL checkpoint。受支持的 PPO checkpoint 必须
@@ -621,6 +646,7 @@ uv<span class="w"> </span>run<span class="w"> </span><span class="nb">eval</span
 <li><a class="reference internal" href="#">续训与检查点</a><ul>
 <li><a class="reference internal" href="#id2">续训</a></li>
 <li><a class="reference internal" href="#checkpoint">程序化 Checkpoint 钩子</a></li>
+<li><a class="reference internal" href="#collector">外部停止轮询与 Collector 提前启动</a></li>
 <li><a class="reference internal" href="#id3">检查点格式支持边界</a></li>
 <li><a class="reference internal" href="#id4">回放检查点</a></li>
 <li><a class="reference internal" href="#id5">随机种子</a></li>

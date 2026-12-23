@@ -579,6 +579,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">warnings</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span><span class="p">,</span> <span class="n">Iterator</span><span class="p">,</span> <span class="n">Mapping</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">contextlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">AbstractContextManager</span><span class="p">,</span> <span class="n">contextmanager</span><span class="p">,</span> <span class="n">nullcontext</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">functools</span><span class="w"> </span><span class="kn">import</span> <span class="n">lru_cache</span>
@@ -610,7 +611,7 @@
 
 
 <span class="nd">@lru_cache</span><span class="p">(</span><span class="n">maxsize</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
-<span class="k">def</span><span class="w"> </span><span class="nf">_clock_kernels</span><span class="p">(</span><span class="n">device_index</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_clock_kernels</span><span class="p">(</span><span class="n">device_index</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
     <span class="n">compile_kernel</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">cuda</span><span class="p">,</span> <span class="s2">&quot;_compile_kernel&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="nb">callable</span><span class="p">(</span><span class="n">compile_kernel</span><span class="p">):</span>
         <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span>
@@ -618,10 +619,20 @@
             <span class="s2">&quot;CUDA events cannot accumulate elapsed time on the device&quot;</span>
         <span class="p">)</span>
     <span class="k">with</span> <span class="n">torch</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">device</span><span class="p">(</span><span class="n">device_index</span><span class="p">):</span>
-        <span class="k">return</span> <span class="p">(</span>
-            <span class="n">compile_kernel</span><span class="p">(</span><span class="n">_CLOCK_SOURCE</span><span class="p">,</span> <span class="s2">&quot;record_clock&quot;</span><span class="p">),</span>
-            <span class="n">compile_kernel</span><span class="p">(</span><span class="n">_CLOCK_SOURCE</span><span class="p">,</span> <span class="s2">&quot;accumulate_clock&quot;</span><span class="p">),</span>
-        <span class="p">)</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">return</span> <span class="p">(</span>
+                <span class="n">compile_kernel</span><span class="p">(</span><span class="n">_CLOCK_SOURCE</span><span class="p">,</span> <span class="s2">&quot;record_clock&quot;</span><span class="p">),</span>
+                <span class="n">compile_kernel</span><span class="p">(</span><span class="n">_CLOCK_SOURCE</span><span class="p">,</span> <span class="s2">&quot;accumulate_clock&quot;</span><span class="p">),</span>
+            <span class="p">)</span>
+        <span class="k">except</span> <span class="ne">RuntimeError</span> <span class="k">as</span> <span class="n">error</span><span class="p">:</span>
+            <span class="c1"># A driver older than PyTorch&#39;s NVRTC rejects the PTX it emits. The reset itself</span>
+            <span class="c1"># does not need the clock; its timing keys then stay at zero.</span>
+            <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;fixed-shape CUDA reset timing is unavailable on cuda:</span><span class="si">{</span><span class="n">device_index</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">error</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">,</span>
+                <span class="ne">RuntimeWarning</span><span class="p">,</span>
+                <span class="n">stacklevel</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+            <span class="p">)</span>
+            <span class="k">return</span> <span class="kc">None</span>
 
 
 <div class="viewcode-block" id="ResetDoneDiagnostics">
@@ -653,14 +664,23 @@
 <a class="viewcode-back" href="../../../api_reference/base/_autosummary/unilab.base.reset_diagnostics.ResetDoneDiagnostics.html#unilab.base.reset_diagnostics.ResetDoneDiagnostics.measure">[docs]</a>
     <span class="nd">@contextmanager</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">measure</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">keys</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Iterator</span><span class="p">[</span><span class="kc">None</span><span class="p">]:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Accumulate one wall/device span into each named timing key.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Accumulate one wall/device span into each named timing key.</span>
+
+<span class="sd">        On CUDA, if the device clock kernels cannot be compiled (for example a driver</span>
+<span class="sd">        rejecting PyTorch&#39;s NVRTC PTX), warns once per device and leaves those timing</span>
+<span class="sd">        keys at zero while still running the measured block.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">keys</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;reset timing measurement requires at least one key&quot;</span><span class="p">)</span>
         <span class="n">primary</span> <span class="o">=</span> <span class="n">keys</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
         <span class="n">start_index</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_indices</span><span class="p">[</span><span class="n">primary</span><span class="p">]</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_instrumented</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">keys</span><span class="p">)</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_device</span><span class="o">.</span><span class="n">type</span> <span class="o">==</span> <span class="s2">&quot;cuda&quot;</span><span class="p">:</span>
-            <span class="n">record</span><span class="p">,</span> <span class="n">accumulate</span> <span class="o">=</span> <span class="n">_clock_kernels</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_device</span><span class="o">.</span><span class="n">index</span> <span class="ow">or</span> <span class="mi">0</span><span class="p">)</span>
+            <span class="n">kernels</span> <span class="o">=</span> <span class="n">_clock_kernels</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_device</span><span class="o">.</span><span class="n">index</span> <span class="ow">or</span> <span class="mi">0</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">kernels</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="k">yield</span>
+                <span class="k">return</span>
+            <span class="n">record</span><span class="p">,</span> <span class="n">accumulate</span> <span class="o">=</span> <span class="n">kernels</span>
             <span class="n">start</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_starts</span><span class="p">[</span><span class="n">start_index</span><span class="p">]</span>
             <span class="n">record</span><span class="p">(</span><span class="n">grid</span><span class="o">=</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="n">block</span><span class="o">=</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="n">args</span><span class="o">=</span><span class="p">[</span><span class="n">start</span><span class="p">])</span>
             <span class="k">try</span><span class="p">:</span>
