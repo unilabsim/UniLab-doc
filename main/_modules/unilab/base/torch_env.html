@@ -677,6 +677,9 @@
     <span class="c1"># Fixed-shape step defaults; ``_configure_fixed_shape_step`` overrides them</span>
     <span class="c1"># in the constructor. Declared on the class so constructor-free instances</span>
     <span class="c1"># (unit-test shells built with ``__new__``) take the ordinary step path.</span>
+    <span class="c1"># Protected subclass protocol switch: subclasses owning an end-to-end CUDA</span>
+    <span class="c1"># graph step may set this to True and override ``_step_direct``.</span>
+    <span class="n">_direct_step_lifecycle</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
     <span class="n">_masked_autoreset</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
     <span class="n">_persistent_step_buffers</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
     <span class="n">_autoreset_reset_active</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
@@ -1061,6 +1064,11 @@
 <span class="sd">        backend, updates the tensor state, and runs the selected-row</span>
 <span class="sd">        autoreset. Per-phase timings are published under ``info[&quot;timing&quot;]``.</span>
 
+<span class="sd">        Subclasses owning an end-to-end CUDA graph step (for example, captured</span>
+<span class="sd">        via ``backend.torch_graph_capture_scope``) may opt in by setting</span>
+<span class="sd">        ``_direct_step_lifecycle = True`` and overriding :meth:`_step_direct`</span>
+<span class="sd">        to bypass the default :meth:`_step` lifecycle.</span>
+
 <span class="sd">        Args:</span>
 <span class="sd">            actions: Float32 action tensor of shape</span>
 <span class="sd">                ``(num_envs, *action_space.shape)`` on the env device.</span>
@@ -1070,6 +1078,8 @@
 <span class="sd">            ``terminated`` and ``truncated`` tensors are fresh and caller-owned;</span>
 <span class="sd">            later steps do not mutate them.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_direct_step_lifecycle</span><span class="p">:</span>
+            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_step_direct</span><span class="p">(</span><span class="n">actions</span><span class="p">)</span>
         <span class="n">previous_state</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_state</span>
         <span class="k">try</span><span class="p">:</span>
             <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_step</span><span class="p">(</span><span class="n">actions</span><span class="p">)</span>
@@ -1077,6 +1087,22 @@
             <span class="bp">self</span><span class="o">.</span><span class="n">_state</span> <span class="o">=</span> <span class="n">previous_state</span>
             <span class="k">raise</span></div>
 
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_step_direct</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">actions</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">TorchEnvState</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Protected subclass protocol hook for zero-sync whole-step graph execution.</span>
+
+<span class="sd">        Intended for ``TorchEnv`` subclasses that capture an end-to-end CUDA</span>
+<span class="sd">        graph (for example through ``backend.torch_graph_capture_scope``) and</span>
+<span class="sd">        opt in via the protected class flag ``_direct_step_lifecycle = True``.</span>
+<span class="sd">        Dispatching here bypasses :meth:`_step`&#39;s per-step ``PhaseTimer``</span>
+<span class="sd">        syscalls, ``done.any()``/``nonzero()`` host reads, and per-step</span>
+<span class="sd">        ``poll_finite_validation().item()`` synchronization. Subclasses opting</span>
+<span class="sd">        in remain responsible for caller-paced finite and solver-overflow</span>
+<span class="sd">        checks.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">raise</span> <span class="ne">NotImplementedError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2"> enabled _direct_step_lifecycle without overriding _step_direct()&quot;</span>
+        <span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_step</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">actions</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">TorchEnvState</span><span class="p">:</span>
         <span class="n">timer</span> <span class="o">=</span> <span class="n">PhaseTimer</span><span class="p">()</span>
