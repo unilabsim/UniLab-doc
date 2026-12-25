@@ -217,6 +217,7 @@
   <label class="sidebar-version-label" for="version-select">Version</label>
   <select id="version-select" class="sidebar-version-select" onchange="location = this.value;">
     <option value="manager_based_rl_env.html" selected>main</option>
+    <option value="../../../../v1.8.0/index.html" >v1.8.0</option>
     <option value="../../../../v1.7.0/index.html" >v1.7.0</option>
     <option value="../../../../v1.6.0/index.html" >v1.6.0</option>
     <option value="../../../../v1.5.0/index.html" >v1.5.0</option>
@@ -570,12 +571,13 @@
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
+<span class="kn">import</span><span class="w"> </span><span class="nn">gc</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">math</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">secrets</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Mapping</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">contextlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">AbstractContextManager</span><span class="p">,</span> <span class="n">nullcontext</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Iterator</span><span class="p">,</span> <span class="n">Mapping</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">contextlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">AbstractContextManager</span><span class="p">,</span> <span class="n">contextmanager</span><span class="p">,</span> <span class="n">nullcontext</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span><span class="p">,</span> <span class="n">field</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Any</span><span class="p">,</span> <span class="n">cast</span>
 
@@ -606,7 +608,7 @@
 <span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">unilab.base.contracts.env</span><span class="w"> </span><span class="kn">import</span> <span class="n">EnvAlgoCapabilities</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">unilab.base.contracts.observations</span><span class="w"> </span><span class="kn">import</span> <span class="n">ImageTermLayout</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">unilab.base.contracts.rollout</span><span class="w"> </span><span class="kn">import</span> <span class="n">RolloutTensorBuffers</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">unilab.base.contracts.rollout</span><span class="w"> </span><span class="kn">import</span> <span class="n">CompiledStepRuntime</span><span class="p">,</span> <span class="n">RolloutTensorBuffers</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">unilab.base.cpu_runtime</span><span class="w"> </span><span class="kn">import</span> <span class="n">apply_cpu_confinement</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">unilab.base.entity</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">EntityCfg</span><span class="p">,</span>
@@ -630,9 +632,6 @@
     <span class="n">require_fixed_variant_support</span><span class="p">,</span>
 <span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">unilab.compiler.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">CompileCfg</span>
-
-<span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
-    <span class="kn">from</span><span class="w"> </span><span class="nn">unilab.compiler.runtime</span><span class="w"> </span><span class="kn">import</span> <span class="n">CompiledTaskRuntime</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">unilab.dtype_config</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_global_dtype</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">unilab.envs</span><span class="w"> </span><span class="kn">import</span> <span class="n">mdp</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">unilab.managers</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
@@ -1173,6 +1172,15 @@
 <span class="sd">    durable NumPy fallback: unsupported tensor capabilities fail closed.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
+    <span class="c1"># Protected subclass opt-in for CompiledRolloutEnv when _compiled_runtime is None:</span>
+    <span class="c1"># subclasses setting this True must provide a CUDA-graph-capturable step_in_place()</span>
+    <span class="c1"># (fixed addresses, no host syncs) that also advances eager counters on non-capturing</span>
+    <span class="c1"># calls; host transitions recorded through record_host_transition() and the Python</span>
+    <span class="c1"># step counters are handled by bind_step_capture() and on_graph_replay().</span>
+    <span class="n">_step_in_place_graph_capture</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+    <span class="n">_external_rollout_capture</span><span class="p">:</span> <span class="n">ExternalGraphCapture</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">_external_rollout_captures</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">ExternalGraphCapture</span><span class="p">]</span>
+
     <span class="n">is_vector_env</span> <span class="o">=</span> <span class="kc">True</span>
     <span class="n">_cfg</span><span class="p">:</span> <span class="n">ManagerBasedRlEnvCfg</span>
     <span class="n">event_manager</span><span class="p">:</span> <span class="n">EventManager</span>
@@ -1321,13 +1329,23 @@
             <span class="bp">self</span><span class="o">.</span><span class="n">command_manager</span><span class="o">.</span><span class="n">bind_read_phase</span><span class="p">()</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_validate_manager_tensor_runtime</span><span class="p">()</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_rollout_buffers</span><span class="p">:</span> <span class="n">RolloutTensorBuffers</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_allocate_rollout_buffers</span><span class="p">()</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_compiled_runtime</span><span class="p">:</span> <span class="n">CompiledTaskRuntime</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_external_rollout_capture</span> <span class="o">=</span> <span class="kc">None</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_external_rollout_captures</span> <span class="o">=</span> <span class="p">[]</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_compiled_runtime</span><span class="p">:</span> <span class="n">CompiledStepRuntime</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
             <span class="k">if</span> <span class="n">cfg</span><span class="o">.</span><span class="n">compile</span><span class="o">.</span><span class="n">mode</span> <span class="o">!=</span> <span class="s2">&quot;eager&quot;</span><span class="p">:</span>
-                <span class="kn">from</span><span class="w"> </span><span class="nn">unilab.compiler.runtime</span><span class="w"> </span><span class="kn">import</span> <span class="n">CompiledTaskRuntime</span>
-
-                <span class="bp">self</span><span class="o">.</span><span class="n">_compiled_runtime</span> <span class="o">=</span> <span class="n">CompiledTaskRuntime</span><span class="p">(</span>
-                    <span class="bp">self</span><span class="p">,</span> <span class="n">cfg</span><span class="o">.</span><span class="n">compile</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rollout_buffers</span>
-                <span class="p">)</span>
+                <span class="n">runtime</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_build_compiled_runtime</span><span class="p">(</span><span class="n">cfg</span><span class="o">.</span><span class="n">compile</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rollout_buffers</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">runtime</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">runtime</span><span class="p">,</span> <span class="n">CompiledStepRuntime</span><span class="p">):</span>
+                        <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span>
+                            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">._build_compiled_runtime() must return a &quot;</span>
+                            <span class="sa">f</span><span class="s2">&quot;CompiledStepRuntime or None; got </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">runtime</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">&quot;</span>
+                        <span class="p">)</span>
+                    <span class="k">if</span> <span class="n">runtime</span><span class="o">.</span><span class="n">rollout_buffers</span> <span class="ow">is</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rollout_buffers</span><span class="p">:</span>
+                        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">._build_compiled_runtime() must bind the &quot;</span>
+                            <span class="s2">&quot;RolloutTensorBuffers allocated by ManagerBasedRlEnv&quot;</span>
+                        <span class="p">)</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_compiled_runtime</span> <span class="o">=</span> <span class="n">runtime</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_compiled_step_state</span><span class="p">:</span> <span class="n">TorchEnvState</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_compiled_completion_seq</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_compiled_completion_producer_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="p">(</span>
@@ -2361,9 +2379,34 @@
         <span class="k">return</span> <span class="n">state</span></div>
 
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">_build_compiled_runtime</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">compile_cfg</span><span class="p">:</span> <span class="n">CompileCfg</span><span class="p">,</span>
+        <span class="n">rollout_buffers</span><span class="p">:</span> <span class="n">RolloutTensorBuffers</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CompiledStepRuntime</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Protected subclass hook constructing the compiled step runtime.</span>
+
+<span class="sd">        Invoked during ``__init__`` after ``self._rollout_buffers`` is allocated</span>
+<span class="sd">        whenever ``compile_cfg.mode != &quot;eager&quot;``. The default builds UniLab&#39;s</span>
+<span class="sd">        built-in single-entity :class:`~unilab.compiler.runtime.CompiledTaskRuntime`</span>
+<span class="sd">        for ``&quot;inductor&quot;``, ``&quot;triton&quot;``, ``&quot;warp&quot;``, and ``&quot;agent_cuda&quot;`` (and</span>
+<span class="sd">        fails closed on ``&quot;custom&quot;``).</span>
+
+<span class="sd">        Subclasses (such as multi-entity tasks that ``trace_task_ir`` does not</span>
+<span class="sd">        lower) may override this hook to construct and return a task-owned</span>
+<span class="sd">        :class:`~unilab.base.contracts.rollout.CompiledStepRuntime` bound to</span>
+<span class="sd">        ``rollout_buffers``, or return ``None`` to stay on the eager / subclass</span>
+<span class="sd">        ``step_in_place()`` lifecycle. Returning an object that does not satisfy</span>
+<span class="sd">        :class:`CompiledStepRuntime` or does not bind ``rollout_buffers`` fails</span>
+<span class="sd">        closed during construction.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">unilab.compiler.runtime</span><span class="w"> </span><span class="kn">import</span> <span class="n">CompiledTaskRuntime</span>
+
+        <span class="k">return</span> <span class="n">CompiledTaskRuntime</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">compile_cfg</span><span class="p">,</span> <span class="n">rollout_buffers</span><span class="p">)</span>
+
     <span class="nd">@property</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">compiled_runtime</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CompiledTaskRuntime</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Return the active compiled MDP runtime, or ``None`` in eager mode.&quot;&quot;&quot;</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">compiled_runtime</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CompiledStepRuntime</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Return the active compiled step runtime, or ``None`` in eager mode.&quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_compiled_runtime</span>
 
     <span class="nd">@property</span>
@@ -2371,12 +2414,24 @@
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Return persistent fixed-address ``RolloutTensorBuffers`` for in-place rollout.&quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rollout_buffers</span>
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">_supports_external_step_capture</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Protected hook checking whether this env&#39;s backend/device can capture ``step_in_place()``.&quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">device</span><span class="o">.</span><span class="n">type</span> <span class="o">!=</span> <span class="s2">&quot;cuda&quot;</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">False</span>
+        <span class="n">recorder_manager</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">&quot;recorder_manager&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">recorder_manager</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="nb">bool</span><span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="n">recorder_manager</span><span class="p">,</span> <span class="s2">&quot;active_terms&quot;</span><span class="p">,</span> <span class="p">())):</span>
+            <span class="k">return</span> <span class="kc">False</span>
+        <span class="n">caps</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_backend</span><span class="o">.</span><span class="n">get_tensor_capabilities</span><span class="p">()</span>
+        <span class="k">return</span> <span class="n">caps</span><span class="o">.</span><span class="n">execution</span> <span class="ow">is</span> <span class="n">TensorExecution</span><span class="o">.</span><span class="n">DEVICE_RESIDENT</span> <span class="ow">and</span> <span class="nb">bool</span><span class="p">(</span>
+            <span class="nb">getattr</span><span class="p">(</span><span class="n">caps</span><span class="p">,</span> <span class="s2">&quot;external_graph_capture&quot;</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span>
+        <span class="p">)</span>
+
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">supports_device_graph_capture</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Whether ``step_in_place()`` can be captured into an external CUDA graph.&quot;&quot;&quot;</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_compiled_runtime</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_compiled_runtime</span><span class="o">.</span><span class="n">supports_device_graph_capture</span>
-        <span class="k">return</span> <span class="kc">False</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_step_in_place_graph_capture</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">_supports_external_step_capture</span><span class="p">()</span>
 
 <div class="viewcode-block" id="ManagerBasedRlEnv.graph_generators">
 <a class="viewcode-back" href="../../../api_reference/envs/_autosummary/unilab.envs.manager_based_rl_env.ManagerBasedRlEnv.html#unilab.envs.ManagerBasedRlEnv.graph_generators">[docs]</a>
@@ -2387,16 +2442,31 @@
         <span class="k">return</span> <span class="nb">tuple</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_graph_generators</span><span class="p">())</span></div>
 
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">_replay_external_rollout_capture</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Protected hook replaying recorded host transitions and advancing counters after graph replay.&quot;&quot;&quot;</span>
+        <span class="n">capture</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_external_rollout_capture</span>
+        <span class="k">if</span> <span class="n">capture</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">capture</span><span class="o">.</span><span class="n">replay_host_transitions</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">step_counter</span> <span class="o">+=</span> <span class="mi">1</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">common_step_counter</span> <span class="o">+=</span> <span class="mi">1</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_sim_step_counter</span> <span class="o">+=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cfg</span><span class="o">.</span><span class="n">sim_substeps</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_step_counter_tensor</span><span class="o">.</span><span class="n">fill_</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">step_counter</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_release_external_rollout_captures</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Protected hook releasing retained external graph capture handles.&quot;&quot;&quot;</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_external_rollout_capture</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="n">captures</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">&quot;_external_rollout_captures&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">captures</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">captures</span><span class="o">.</span><span class="n">clear</span><span class="p">()</span>
+
 <div class="viewcode-block" id="ManagerBasedRlEnv.on_graph_replay">
 <a class="viewcode-back" href="../../../api_reference/envs/_autosummary/unilab.envs.manager_based_rl_env.ManagerBasedRlEnv.html#unilab.envs.ManagerBasedRlEnv.on_graph_replay">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">on_graph_replay</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Advance host-side counters and capture transitions after an external graph replay.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Replay capture-time host transitions and advance host counters after a graph replay.&quot;&quot;&quot;</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_compiled_runtime</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_compiled_runtime</span><span class="o">.</span><span class="n">on_graph_replay</span><span class="p">()</span>
             <span class="k">return</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">step_counter</span> <span class="o">+=</span> <span class="mi">1</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">common_step_counter</span> <span class="o">+=</span> <span class="mi">1</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_sim_step_counter</span> <span class="o">+=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cfg</span><span class="o">.</span><span class="n">sim_substeps</span></div>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_replay_external_rollout_capture</span><span class="p">()</span></div>
 
 
 <div class="viewcode-block" id="ManagerBasedRlEnv.bind_step_capture">
@@ -2410,8 +2480,39 @@
                 <span class="sa">f</span><span class="s2">&quot;Backend &#39;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_backend</span><span class="o">.</span><span class="n">backend_type</span><span class="si">}</span><span class="s2">&#39; on </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">device</span><span class="si">}</span><span class="s2"> &quot;</span>
                 <span class="s2">&quot;does not support device CUDA graph capture&quot;</span>
             <span class="p">)</span>
-        <span class="k">return</span> <span class="n">cast</span><span class="p">(</span><span class="n">AbstractContextManager</span><span class="p">[</span><span class="kc">None</span><span class="p">],</span> <span class="bp">self</span><span class="o">.</span><span class="n">_backend</span><span class="o">.</span><span class="n">torch_graph_capture_scope</span><span class="p">(</span><span class="n">stream</span><span class="p">))</span></div>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_bind_external_rollout_capture</span><span class="p">(</span><span class="n">stream</span><span class="p">)</span></div>
 
+
+    <span class="nd">@contextmanager</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_bind_external_rollout_capture</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">stream</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">Stream</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Iterator</span><span class="p">[</span><span class="kc">None</span><span class="p">]:</span>
+        <span class="c1"># ``thread_local`` matches ColocatedOffPolicyRunner&#39;s torch.cuda.graph mode</span>
+        <span class="c1"># and the CompiledRolloutEnv contract; binding _active_graph_capture makes</span>
+        <span class="c1"># record_host_transition() record callbacks instead of running them now.</span>
+        <span class="n">gc_enabled</span> <span class="o">=</span> <span class="n">gc</span><span class="o">.</span><span class="n">isenabled</span><span class="p">()</span>
+        <span class="n">gc</span><span class="o">.</span><span class="n">disable</span><span class="p">()</span>
+        <span class="n">previous_capture</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_active_graph_capture</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">with</span> <span class="bp">self</span><span class="o">.</span><span class="n">_backend</span><span class="o">.</span><span class="n">torch_graph_capture_scope</span><span class="p">(</span>
+                <span class="n">stream</span><span class="p">,</span> <span class="n">capture_error_mode</span><span class="o">=</span><span class="s2">&quot;thread_local&quot;</span>
+            <span class="p">)</span> <span class="k">as</span> <span class="n">capture</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_bind_graph_capture</span><span class="p">(</span><span class="n">capture</span><span class="p">)</span>
+                <span class="k">try</span><span class="p">:</span>
+                    <span class="k">yield</span>
+                <span class="k">except</span> <span class="ne">BaseException</span><span class="p">:</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_external_rollout_capture</span> <span class="o">=</span> <span class="kc">None</span>
+                    <span class="k">raise</span>
+                <span class="k">else</span><span class="p">:</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_external_rollout_capture</span> <span class="o">=</span> <span class="n">capture</span>
+                    <span class="n">captures</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">&quot;_external_rollout_captures&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+                    <span class="k">if</span> <span class="n">captures</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                        <span class="n">captures</span> <span class="o">=</span> <span class="p">[]</span>
+                        <span class="bp">self</span><span class="o">.</span><span class="n">_external_rollout_captures</span> <span class="o">=</span> <span class="n">captures</span>
+                    <span class="n">captures</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">capture</span><span class="p">)</span>
+                <span class="k">finally</span><span class="p">:</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_bind_graph_capture</span><span class="p">(</span><span class="n">previous_capture</span><span class="p">)</span>
+        <span class="k">finally</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">gc_enabled</span><span class="p">:</span>
+                <span class="n">gc</span><span class="o">.</span><span class="n">enable</span><span class="p">()</span>
 
 <div class="viewcode-block" id="ManagerBasedRlEnv.reset_in_place">
 <a class="viewcode-back" href="../../../api_reference/envs/_autosummary/unilab.envs.manager_based_rl_env.ManagerBasedRlEnv.html#unilab.envs.ManagerBasedRlEnv.reset_in_place">[docs]</a>
@@ -2448,6 +2549,14 @@
                 <span class="bp">self</span><span class="o">.</span><span class="n">_compiled_runtime</span><span class="o">.</span><span class="n">reset_in_place</span><span class="p">()</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_compiled_runtime</span><span class="o">.</span><span class="n">step_in_place</span><span class="p">()</span>
             <span class="k">return</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_step_in_place_graph_capture</span> <span class="ow">and</span> <span class="p">(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_active_graph_capture</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+            <span class="ow">or</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">device</span><span class="o">.</span><span class="n">type</span> <span class="o">==</span> <span class="s2">&quot;cuda&quot;</span> <span class="ow">and</span> <span class="n">torch</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">is_current_stream_capturing</span><span class="p">())</span>
+        <span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">NotImplementedError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2"> enabled _step_in_place_graph_capture without &quot;</span>
+                <span class="s2">&quot;overriding step_in_place() with a CUDA-graph-capturable implementation&quot;</span>
+            <span class="p">)</span>
         <span class="c1"># Eager Tier 0 fallback populating RolloutTensorBuffers in place</span>
         <span class="n">buf</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rollout_buffers</span>
         <span class="n">state</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">step</span><span class="p">(</span><span class="n">buf</span><span class="o">.</span><span class="n">action</span><span class="p">)</span>
@@ -2495,13 +2604,13 @@
             <span class="n">buf</span><span class="o">.</span><span class="n">action</span><span class="o">.</span><span class="n">copy_</span><span class="p">(</span><span class="n">actions</span><span class="p">)</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_compiled_runtime</span><span class="o">.</span><span class="n">step_with_standalone_graph</span><span class="p">()</span>
             <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_compiled_step_state</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="k">assert</span> <span class="bp">self</span><span class="o">.</span><span class="n">_state</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+                <span class="n">state_info</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_state</span><span class="o">.</span><span class="n">info</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_state</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">extras</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_compiled_step_state</span> <span class="o">=</span> <span class="n">TorchEnvState</span><span class="p">(</span>
                     <span class="n">obs</span><span class="o">=</span><span class="n">buf</span><span class="o">.</span><span class="n">obs_groups</span><span class="p">,</span>
                     <span class="n">reward</span><span class="o">=</span><span class="n">buf</span><span class="o">.</span><span class="n">reward</span><span class="p">,</span>
                     <span class="n">terminated</span><span class="o">=</span><span class="n">buf</span><span class="o">.</span><span class="n">terminated</span><span class="p">,</span>
                     <span class="n">truncated</span><span class="o">=</span><span class="n">buf</span><span class="o">.</span><span class="n">truncated</span><span class="p">,</span>
-                    <span class="n">info</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_state</span><span class="o">.</span><span class="n">info</span><span class="p">,</span>
+                    <span class="n">info</span><span class="o">=</span><span class="n">state_info</span><span class="p">,</span>
                     <span class="n">final_observation</span><span class="o">=</span><span class="n">buf</span><span class="o">.</span><span class="n">next_obs_groups</span><span class="p">,</span>
                 <span class="p">)</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_publish_reward_components</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_compiled_step_state</span><span class="p">)</span>
@@ -3246,6 +3355,7 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">close</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_compiled_runtime</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_compiled_runtime</span><span class="o">.</span><span class="n">release_graphs</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_release_external_rollout_captures</span><span class="p">()</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">observation_manager</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
         <span class="n">read_plan</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">scene</span><span class="o">.</span><span class="n">read_plan</span>
         <span class="k">if</span> <span class="n">read_plan</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
