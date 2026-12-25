@@ -1385,12 +1385,15 @@
             <span class="n">next_obs_groups</span><span class="p">[</span><span class="s2">&quot;critic&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">next_obs_critic</span>
 
         <span class="n">reward</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">reward_buf</span>
-        <span class="n">terminated</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">reset_terminated</span>
-        <span class="n">truncated</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">reset_time_outs</span>
-        <span class="n">done</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">reset_buf</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">termination_manager</span><span class="o">.</span><span class="n">_terminated_buf</span> <span class="o">=</span> <span class="n">terminated</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">termination_manager</span><span class="o">.</span><span class="n">_truncated_buf</span> <span class="o">=</span> <span class="n">truncated</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">termination_manager</span><span class="o">.</span><span class="n">_dones_buf</span> <span class="o">=</span> <span class="n">done</span>
+        <span class="c1"># Keep rollout_buffers.{terminated, truncated, done} distinct from</span>
+        <span class="c1"># env.{reset_terminated, reset_time_outs, reset_buf}: the latter are</span>
+        <span class="c1"># pending-reset flags cleared in place by _reset() (including during</span>
+        <span class="c1"># autoreset so subsequent explicit resets do not re-count episodes in</span>
+        <span class="c1"># curriculum terms), whereas rollout_buffers must preserve the completed</span>
+        <span class="c1"># transition&#39;s done flags across autoreset for ColocatedOffPolicyRunner.</span>
+        <span class="n">terminated</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="n">num_envs</span><span class="p">,),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">bool</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="n">device</span><span class="p">)</span>
+        <span class="n">truncated</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="n">num_envs</span><span class="p">,),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">bool</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="n">device</span><span class="p">)</span>
+        <span class="n">done</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="n">num_envs</span><span class="p">,),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">bool</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="n">device</span><span class="p">)</span>
 
         <span class="n">finite_ok</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">ones</span><span class="p">((</span><span class="mi">1</span><span class="p">,),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">bool</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="n">device</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">RolloutTensorBuffers</span><span class="p">(</span>
@@ -3247,6 +3250,9 @@
                     <span class="n">buf</span><span class="o">.</span><span class="n">next_obs_critic</span><span class="p">,</span>
                     <span class="n">out</span><span class="o">=</span><span class="n">buf</span><span class="o">.</span><span class="n">next_obs_critic</span><span class="p">,</span>
                 <span class="p">)</span>
+            <span class="n">buf</span><span class="o">.</span><span class="n">terminated</span><span class="o">.</span><span class="n">masked_fill_</span><span class="p">(</span><span class="n">reset_mask</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span>
+            <span class="n">buf</span><span class="o">.</span><span class="n">truncated</span><span class="o">.</span><span class="n">masked_fill_</span><span class="p">(</span><span class="n">reset_mask</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span>
+            <span class="n">buf</span><span class="o">.</span><span class="n">done</span><span class="o">.</span><span class="n">masked_fill_</span><span class="p">(</span><span class="n">reset_mask</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span>
             <span class="n">buf</span><span class="o">.</span><span class="n">finite_ok</span><span class="o">.</span><span class="n">fill_</span><span class="p">(</span><span class="kc">True</span><span class="p">)</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">obs_buf</span> <span class="ow">is</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_state</span><span class="o">.</span><span class="n">obs</span><span class="p">:</span>
             <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">values</span> <span class="ow">in</span> <span class="n">mapped_obs</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
